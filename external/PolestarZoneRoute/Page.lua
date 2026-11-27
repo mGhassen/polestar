@@ -9,7 +9,7 @@ local Page = ns.Page
 
 local KEY = "Route"
 local PAD = 24
-local ROW_H = 36
+local ROW_H = 48
 
 local UI = Polestar and Polestar.UI
 local Theme = Polestar and Polestar.Theme
@@ -45,21 +45,30 @@ local function mainWidth()
 	return 640
 end
 
+local ICON = 18
+
 local function row(i)
 	local r = rows[i]
 	if r then return r end
 	r = CreateFrame("Frame", nil, body)
 	r:SetHeight(ROW_H)
 	r.Num = W.Text(r, "number", "textMuted")
-	r.Num:SetPoint("LEFT", r, "LEFT", 0, 0)
+	r.Num:SetPoint("TOPLEFT", r, "TOPLEFT", 0, -6)
 	r.Num:SetWidth(28)
-	r.Kind = W.Text(r, "caption", "textDim")
-	r.Kind:SetPoint("LEFT", r.Num, "RIGHT", 8, 0)
-	r.Kind:SetWidth(72)
+	r.Icon = r:CreateTexture(nil, "ARTWORK")
+	r.Icon:SetSize(ICON, ICON)
+	r.Icon:SetPoint("TOPLEFT", r.Num, "TOPRIGHT", 6, 2)
+	r.Level = W.Text(r, "caption", "textDim")
+	r.Level:SetPoint("TOPLEFT", r.Icon, "TOPRIGHT", 8, -2)
+	r.Level:SetWidth(36)
 	r.Title = W.Text(r, "label", "text")
-	r.Title:SetPoint("LEFT", r.Kind, "RIGHT", 10, 0)
-	r.Title:SetPoint("RIGHT", r, "RIGHT", -8, 0)
+	r.Title:SetPoint("TOPLEFT", r.Level, "TOPRIGHT", 6, 0)
+	r.Title:SetPoint("TOPRIGHT", r, "TOPRIGHT", -8, -6)
 	r.Title:SetJustifyH("LEFT")
+	r.Detail = W.Text(r, "caption", "textDim")
+	r.Detail:SetPoint("TOPLEFT", r.Title, "BOTTOMLEFT", 0, -2)
+	r.Detail:SetPoint("RIGHT", r, "RIGHT", -8, 0)
+	r.Detail:SetJustifyH("LEFT")
 	r.Rule = W.Divider(r)
 	r.Rule:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 0, 0)
 	r.Rule:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", 0, 0)
@@ -70,18 +79,38 @@ end
 local function paintRow(r, i, stop, width)
 	r:SetWidth(width)
 	r.Num:SetText(tostring(i))
-	r.Kind:SetText(stop.kind == "turnin" and "Turn in" or "Objective")
+	local tex = ns.Icons.ForStop(stop)
+	if tex then
+		r.Icon:SetTexture(tex)
+		if W.Color then W.Color(r.Icon, "textDim") end
+		r.Icon:Show()
+	else
+		r.Icon:Hide()
+	end
+	local level = stop.level
+	if not level then
+		local Compat = Polestar and Polestar.Compat
+		local qid = stop.quest
+		if not qid then for q in pairs(stop.quests or {}) do qid = q; break end end
+		level = Compat and Compat.GetQuestLevel and Compat.GetQuestLevel(qid)
+	end
+	r.Level:SetText(level and ("[" .. tostring(level) .. "]") or "")
 	r.Title:SetText(stop.title or "?")
-	local Compat = Polestar and Polestar.Compat
-	local qid
-	for q in pairs(stop.quests or {}) do qid = q; break end
-	local level = Compat and Compat.GetQuestLevel and Compat.GetQuestLevel(qid)
+	local detail = stop.detail
+	if not detail and stop.goals and ns.Route.GoalDetail then
+		detail = ns.Route.GoalDetail(stop.goals[1])
+	end
+	r.Detail:SetText(detail or "")
 	local diff = GetQuestDifficultyColor
-	if qid and level and diff then
+	if level and diff then
 		local c = diff(level)
-		if c then r.Title:SetTextColor(c.r, c.g, c.b) end
+		if c then
+			r.Title:SetTextColor(c.r, c.g, c.b)
+			r.Level:SetTextColor(c.r, c.g, c.b)
+		end
 	elseif Theme and W.Color then
 		W.Color(r.Title, "text")
+		W.Color(r.Level, "textDim")
 	end
 	r:Show()
 end
@@ -112,6 +141,10 @@ local function renderRoute()
 		statusText = string.format("On · following %d stop%s in %s", #list, #list == 1 and "" or "s", zone)
 	else
 		statusText = string.format("Off · %d stop%s planned for %s", #list, #list == 1 and "" or "s", zone)
+	end
+	local integ = ns.Integrate and ns.Integrate.Status and ns.Integrate.Status()
+	if integ and integ ~= "" then
+		statusText = statusText .. "\n" .. integ
 	end
 	status:ClearAllPoints()
 	status:SetPoint("TOPLEFT", body, "TOPLEFT", PAD, -16)

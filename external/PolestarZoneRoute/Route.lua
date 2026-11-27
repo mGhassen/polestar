@@ -82,13 +82,15 @@ local function notify()
 	end
 end
 
+-- `task` holds the route until ticked (unlike `note`, which never blocks —
+-- a note-only stub made the Engine report "guide complete" immediately).
 local function stubSteps(text)
 	return {
 		{
 			title = "Zone route",
 			goals = {
 				{
-					t = "note",
+					t = "task",
 					text = text or "Waiting for the zone plan…",
 				},
 			},
@@ -107,48 +109,85 @@ local function choicePoint(node, continent)
 	}
 end
 
+local function clampPct(v)
+	v = tonumber(v)
+	if not v then return nil end
+	if v < 0 then return 0 end
+	if v > 100 then return 100 end
+	return v
+end
+
 -- Lookup goals carry floor ids, spawn blobs and giver candidates that
--- Guides.ReplaceSteps rejects (f must be nil/"e", spots/candidates shaped
--- for the pack format). Strip those and keep a guide-valid goal so the
--- window gets steps (map pins only need stops, so a failed ReplaceSteps
--- looked like "route on map, empty guide").
+-- Guides.ReplaceSteps rejects. Strip those; keep a guide-valid quest goal.
 local function goalAt(g, pt)
-	if type(g) ~= "table" then
-		return { t = "note", text = "…" }
-	end
-	local out = {}
-	for k, v in pairs(g) do out[k] = v end
-	out.candidates, out.spots, out.spotsPacked, out.spread = nil, nil, nil, nil
-	if out.f ~= nil and out.f ~= "e" then out.f = nil end
+	if type(g) ~= "table" then return nil end
+	local out = {
+		t = g.t,
+		quest = g.quest,
+		title = g.title,
+		target = g.target or g.logLine,
+		item = g.item,
+		itemName = g.itemName,
+		npc = g.npc,
+		npcName = g.npcName,
+		object = g.object,
+		objName = g.objName,
+		count = g.count,
+		oi = g.oi,
+		text = g.text,
+		minLevel = g.minLevel,
+	}
 	if pt and pt.map and pt.mx and pt.my then
-		out.map, out.x, out.y = pt.map, pt.mx, pt.my
+		out.map = pt.map
+		out.x, out.y = clampPct(pt.mx), clampPct(pt.my)
 		out.f = (pt.f == "e") and "e" or nil
 		local r = tonumber(pt.radius)
-		out.r = (r and r > 0) and r or nil
+		-- Arrival margin for the arrow — keep modest (blob radius is yards of spawn spread).
+		if r and r > 0 then out.r = math.min(r, 40) end
 	end
-	if out.t == "kill" and type(out.target) ~= "string" then
-		out.target = out.logLine or out.title or "Enemy"
+	if out.t == "kill" then
+		if type(out.target) ~= "string" then out.target = out.title or "Enemy" end
+		return out
 	end
-	if out.t == "collect" and not (type(out.item) == "number" and type(out.itemName) == "string") then
-		out.t, out.text = "note", out.itemName or out.target or out.title or "Collect"
+	if out.t == "collect" then
+		if type(out.item) == "number" and type(out.itemName) == "string" then return out end
+		return nil
 	end
-	if out.t == "talk" and not (type(out.npc) == "number" and type(out.npcName) == "string") then
-		out.t, out.text = "note", out.npcName or out.target or "Talk"
+	if out.t == "talk" then
+		if type(out.npc) == "number" and type(out.npcName) == "string" then return out end
+		return nil
 	end
-	if out.t == "interact" and not (type(out.object) == "number" and type(out.objName) == "string") then
-		out.t, out.text = "note", out.objName or out.target or "Interact"
+	if out.t == "interact" then
+		if type(out.object) == "number" and type(out.objName) == "string" then return out end
+		return nil
 	end
-	if out.t == "use" and not (type(out.item) == "number" and type(out.itemName) == "string") then
-		out.t, out.text = "note", out.itemName or "Use"
+	if out.t == "use" then
+		if type(out.item) == "number" and type(out.itemName) == "string" then return out end
+		return nil
 	end
 	if out.t == "accept" or out.t == "turnin" or out.t == "complete" then
-		if type(out.quest) ~= "number" then
-			out.t, out.text = "note", out.title or "Quest"
-		elseif type(out.title) ~= "string" then
-			out.title = "#" .. tostring(out.quest)
-		end
+		if type(out.quest) ~= "number" then return nil end
+		if type(out.title) ~= "string" then out.title = "#" .. tostring(out.quest) end
+		return out
 	end
-	return out
+	return nil
+end
+
+-- Every stop needs a blocking `goto` so the Engine never treats the step as
+-- empty (quest goals alone can be unavailable/orphaned → "guide complete"
+-- while the map still shows the route).
+local function gotoAt(stop)
+	if not (stop.map and stop.mx and stop.my) then return nil end
+	local x, y = clampPct(stop.mx), clampPct(stop.my)
+	if not (x and y) then return nil end
+	return {
+		t = "goto",
+		map = stop.map,
+		x = x,
+		y = y,
+		f = (stop.f == "e") and "e" or nil,
+		r = math.min(tonumber(stop.radius) or 30, 40),
+	}
 end
 
 local function pointOf(node)
@@ -271,20 +310,22 @@ local function makeStops(route, continent)
 				if dx * dx + dy * dy <= MERGE_YARDS * MERGE_YARDS then merge = true end
 			end
 			local goal = goalAt(node.goal, pt)
+			local detail = goal and Route.GoalDetail(goal) or Route.GoalDetail(node.goal)
 			if merge then
-				last.goals[#last.goals + 1] = goal
+				if goal then last.goals[#last.goals + 1] = goal end
 				last.quests[node.quest] = true
 				local titles = last.title
 				if not titles:find(node.title, 1, true) then
 					last.title = titles .. ", " .. node.title
 				end
-				local d = Route.GoalDetail(goal)
-				if d and last.detail and not last.detail:find(d, 1, true) then
-					last.detail = last.detail .. "; " .. d
-				elseif d and not last.detail then
-					last.detail = d
+				if detail and last.detail and not last.detail:find(detail, 1, true) then
+					last.detail = last.detail .. "; " .. detail
+				elseif detail and not last.detail then
+					last.detail = detail
 				end
 			else
+				local goals = {}
+				if goal then goals[1] = goal end
 				out[#out + 1] = {
 					kind = node.kind,
 					x = pt.x, y = pt.y, c = pt.c,
@@ -293,11 +334,11 @@ local function makeStops(route, continent)
 					title = node.title,
 					quest = node.quest,
 					level = questLevel(node.quest),
-					detail = Route.GoalDetail(goal),
-					goalType = goal and goal.t,
+					detail = detail,
+					goalType = (goal and goal.t) or (node.goal and node.goal.t),
 					ready = node.ready and true or false,
 					quests = { [node.quest] = true },
-					goals = { goal },
+					goals = goals,
 				}
 			end
 		end
@@ -308,9 +349,24 @@ end
 local function stepsFromStops(made)
 	local steps = {}
 	for i, stop in ipairs(made) do
+		local goals = {}
+		local go = gotoAt(stop)
+		if go then goals[#goals + 1] = go end
+		for _, g in ipairs(stop.goals or {}) do
+			-- Skip notes / nil; keep real quest verbs after the goto.
+			if g and g.t and g.t ~= "note" and g.t ~= "goto" then
+				goals[#goals + 1] = g
+			end
+		end
+		if #goals == 0 then
+			goals[1] = {
+				t = "task",
+				text = stop.detail or stop.title or ("Stop " .. i),
+			}
+		end
 		steps[i] = {
-			title = stop.title,
-			goals = stop.goals,
+			title = stop.title or ("Stop " .. i),
+			goals = goals,
 		}
 	end
 	if #steps == 0 then return stubSteps() end
@@ -546,11 +602,16 @@ end
 function Route.Start()
 	local E = Polestar and Polestar.Engine
 	if not E then return nil, "engine" end
-	-- Guide is registered at pack load (Pack.lua); refresh steps then open.
-	if Polestar.RegisterGuide then
-		Polestar.RegisterGuide(ns.Route.StubGuide())
+	-- Pack.lua already registered the guide. Don't re-stub here — that wiped
+	-- real steps and flashed "guide complete" (note/task-only) before replan.
+	local Guides = Polestar.Guides
+	if not (Guides and Guides.Get and Guides.Get(ns.GUIDE_ID)) then
+		local okReg, regErr = Polestar.RegisterGuide(ns.Route.StubGuide())
+		if not okReg then return nil, regErr or "register" end
 	end
 	if E.SetGuide and not E.SetGuide(ns.GUIDE_ID) then return nil, "setguide" end
+	-- Push any preview stops immediately so the window isn't empty/complete.
+	if #stops > 0 then applySteps(stepsFromStops(stops)) end
 	ns.After(0, function()
 		if ns.Map then ns.Map.Activate() end
 		Route.RequestPlan(true, true)
@@ -586,6 +647,11 @@ end
 
 function Route.StepsFromCurrent()
 	return stepsFromStops(stops)
+end
+
+function Route.StepFromStop(stop)
+	local list = stepsFromStops({ stop })
+	return list[1]
 end
 
 -- For Integrate: same stop builder / turn-in pull as the zone planner.

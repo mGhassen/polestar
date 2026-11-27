@@ -16,10 +16,12 @@
 Core.lua
 Settings.lua
 SettingsUI.lua
+Icons.lua
 Solver.lua
 Blobs.lua
 Nodes.lua
 Route.lua
+Integrate.lua
 Map.lua
 Page.lua
 Pack.lua

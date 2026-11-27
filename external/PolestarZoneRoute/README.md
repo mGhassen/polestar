@@ -2,7 +2,7 @@
 
 Standalone companion for [Polestar](https://github.com/fitzforge/polestar) (WoW: Forever 1.60.1).
 
-Orders the quests you hold **in a chosen zone** (PWQL-style solver) and starts them as a Polestar guide tab so the arrow works. **Not listed under Guides** — use the Route rail only.
+Orders the quests you hold **in a chosen zone** (PWQL-style solver) and starts them as a Polestar guide tab so the arrow works. Primary UX is the **Route** rail (`+` → Route); a stub guide also sits under Miscellaneous so the pack stays valid.
 
 ## Install
 
@@ -19,12 +19,13 @@ Orders the quests you hold **in a chosen zone** (PWQL-style solver) and starts t
 4. **Start guide** — opens a Polestar tab; the arrow follows the route.
 5. **Remove guide** closes that tab.
 
-Sidebar **Settings** for map markers, turn-ins, filters.
+Sidebar **Settings** for map markers, turn-ins, filters, **Pick up along route** (Nearby / Whole zone via Polestar QuestDB), and **Integrate side quests**.
 
 Also: `/zr on` · `/zr off` · `/zr plan` · `/zr page`
 
 ## Notes
 
 - Needs Codex for objective / turn-in coordinates.
+- Pick-ups need Polestar QuestDB (available-quest tracking) loaded.
 - Hub section uses `Polestar.UI.RegisterSection` (not versioned public API).
 - Solver / clustering from Pretty Wide Quest Log (MIT); see `LICENSE-PWQL.txt`.

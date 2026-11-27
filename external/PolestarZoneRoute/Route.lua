@@ -107,12 +107,46 @@ local function choicePoint(node, continent)
 	}
 end
 
+-- Lookup goals carry floor ids, spawn blobs and giver candidates that
+-- Guides.ReplaceSteps rejects (f must be nil/"e", spots/candidates shaped
+-- for the pack format). Strip those and keep a guide-valid goal so the
+-- window gets steps (map pins only need stops, so a failed ReplaceSteps
+-- looked like "route on map, empty guide").
 local function goalAt(g, pt)
+	if type(g) ~= "table" then
+		return { t = "note", text = "…" }
+	end
 	local out = {}
 	for k, v in pairs(g) do out[k] = v end
+	out.candidates, out.spots, out.spotsPacked, out.spread = nil, nil, nil, nil
+	if out.f ~= nil and out.f ~= "e" then out.f = nil end
 	if pt and pt.map and pt.mx and pt.my then
-		out.map, out.x, out.y, out.f = pt.map, pt.mx, pt.my, pt.f
-		out.r = pt.radius
+		out.map, out.x, out.y = pt.map, pt.mx, pt.my
+		out.f = (pt.f == "e") and "e" or nil
+		local r = tonumber(pt.radius)
+		out.r = (r and r > 0) and r or nil
+	end
+	if out.t == "kill" and type(out.target) ~= "string" then
+		out.target = out.logLine or out.title or "Enemy"
+	end
+	if out.t == "collect" and not (type(out.item) == "number" and type(out.itemName) == "string") then
+		out.t, out.text = "note", out.itemName or out.target or out.title or "Collect"
+	end
+	if out.t == "talk" and not (type(out.npc) == "number" and type(out.npcName) == "string") then
+		out.t, out.text = "note", out.npcName or out.target or "Talk"
+	end
+	if out.t == "interact" and not (type(out.object) == "number" and type(out.objName) == "string") then
+		out.t, out.text = "note", out.objName or out.target or "Interact"
+	end
+	if out.t == "use" and not (type(out.item) == "number" and type(out.itemName) == "string") then
+		out.t, out.text = "note", out.itemName or "Use"
+	end
+	if out.t == "accept" or out.t == "turnin" or out.t == "complete" then
+		if type(out.quest) ~= "number" then
+			out.t, out.text = "note", out.title or "Quest"
+		elseif type(out.title) ~= "string" then
+			out.title = "#" .. tostring(out.quest)
+		end
 	end
 	return out
 end
@@ -187,6 +221,44 @@ local function bringTurnInsForward(order, start)
 	return order
 end
 
+local function questLevel(qid)
+	local Compat = Polestar and Polestar.Compat
+	local lvl = Compat and Compat.GetQuestLevel and Compat.GetQuestLevel(qid)
+	if lvl then return tonumber(lvl) end
+	local Codex = Polestar and Polestar.Codex
+	local rec = Codex and Codex.Quest and Codex.Quest(qid)
+	return rec and tonumber(rec.level) or nil
+end
+
+-- Verb for Theme.VerbIcon / map glyphs ("accept" for pickups).
+function Route.GoalVerb(stopOrGoal)
+	if type(stopOrGoal) ~= "table" then return "note" end
+	if stopOrGoal.kind == "pickup" then return "accept" end
+	if stopOrGoal.kind == "turnin" then return "turnin" end
+	local t = stopOrGoal.goalType or stopOrGoal.t
+		or (stopOrGoal.goals and stopOrGoal.goals[1] and stopOrGoal.goals[1].t)
+	return t or "note"
+end
+
+-- Detail under the title (icon carries the verb): "8 Kobolds", NPC name, …
+function Route.GoalDetail(g)
+	if not g then return nil end
+	if g.t == "accept" then
+		local who = g.npcName or g.objName or g.target
+		return who or "Pick up"
+	end
+	if g.t == "turnin" then
+		return g.npcName or g.objName or g.target or "Hand in"
+	end
+	local name = g.target or g.itemName or g.objName or g.npcName
+	local n = tonumber(g.count)
+	if g.t == "kill" or g.t == "collect" then
+		if n and n > 1 and name then return string.format("%d %s", n, name) end
+		return name
+	end
+	return name or nil
+end
+
 local function makeStops(route, continent)
 	local out = {}
 	for _, node in ipairs(route) do
@@ -198,12 +270,19 @@ local function makeStops(route, continent)
 				local dx, dy = last.x - pt.x, last.y - pt.y
 				if dx * dx + dy * dy <= MERGE_YARDS * MERGE_YARDS then merge = true end
 			end
+			local goal = goalAt(node.goal, pt)
 			if merge then
-				last.goals[#last.goals + 1] = goalAt(node.goal, pt)
+				last.goals[#last.goals + 1] = goal
 				last.quests[node.quest] = true
 				local titles = last.title
 				if not titles:find(node.title, 1, true) then
 					last.title = titles .. ", " .. node.title
+				end
+				local d = Route.GoalDetail(goal)
+				if d and last.detail and not last.detail:find(d, 1, true) then
+					last.detail = last.detail .. "; " .. d
+				elseif d and not last.detail then
+					last.detail = d
 				end
 			else
 				out[#out + 1] = {
@@ -212,8 +291,13 @@ local function makeStops(route, continent)
 					map = pt.map, f = pt.f, mx = pt.mx, my = pt.my,
 					radius = pt.radius,
 					title = node.title,
+					quest = node.quest,
+					level = questLevel(node.quest),
+					detail = Route.GoalDetail(goal),
+					goalType = goal and goal.t,
+					ready = node.ready and true or false,
 					quests = { [node.quest] = true },
-					goals = { goalAt(node.goal, pt) },
+					goals = { goal },
 				}
 			end
 		end
@@ -248,6 +332,8 @@ local function signature()
 		S and S.Get("includePvP") and "1" or "0",
 		S and S.Get("bringTurnInsForward") ~= false and "1" or "0",
 		tostring(S and S.Get("turnInReach") or 300),
+		tostring(S and S.Get("planAhead") or "nearby"),
+		tostring(S and S.Get("localQuestRange") or 400),
 	}
 	local held = Compat.GetLogQuests and Compat.GetLogQuests() or {}
 	for _, q in ipairs(held) do
@@ -261,6 +347,14 @@ local function signature()
 		end
 		parts[#parts + 1] = s
 	end
+	-- Available pick-ups so QuestDB churn replans when planAhead is on.
+	local mode = S and S.Get("planAhead")
+	if mode and mode ~= "off" then
+		local Q = Polestar and Polestar.QuestDB
+		for _, q in ipairs(Q and Q.GetAvailableQuests and Q.GetAvailableQuests() or {}) do
+			parts[#parts + 1] = "a" .. q
+		end
+	end
 	return table.concat(parts, ",")
 end
 
@@ -270,10 +364,12 @@ local function applySteps(steps)
 	-- Never from inside a Polestar message handler.
 	ns.After(0, function()
 		local ok, err = API.ReplaceSteps(ns.GUIDE_ID, steps)
-		if not ok and err and err ~= "busy" then
-			ns.Print("Could not update guide: " .. tostring(err))
-		elseif not ok and err == "busy" then
-			ns.After(0.15, function() API.ReplaceSteps(ns.GUIDE_ID, steps) end)
+		if not ok and err == "busy" then
+			ns.After(0.15, function() applySteps(steps) end)
+			return
+		end
+		if not ok then
+			ns.Print("Could not update guide: " .. tostring(err or "?"))
 		end
 		if ns.Map and ns.Map.Refresh then ns.Map.Refresh() end
 	end)
@@ -450,9 +546,10 @@ end
 function Route.Start()
 	local E = Polestar and Polestar.Engine
 	if not E then return nil, "engine" end
-	-- Register only when adding from the Route rail (not listed under Guides at load).
-	local okReg, regErr = Polestar.RegisterGuide(ns.Route.StubGuide())
-	if not okReg then return nil, regErr or "register" end
+	-- Guide is registered at pack load (Pack.lua); refresh steps then open.
+	if Polestar.RegisterGuide then
+		Polestar.RegisterGuide(ns.Route.StubGuide())
+	end
 	if E.SetGuide and not E.SetGuide(ns.GUIDE_ID) then return nil, "setguide" end
 	ns.After(0, function()
 		if ns.Map then ns.Map.Activate() end
@@ -489,4 +586,13 @@ end
 
 function Route.StepsFromCurrent()
 	return stepsFromStops(stops)
+end
+
+-- For Integrate: same stop builder / turn-in pull as the zone planner.
+function Route.BuildStops(route, continent)
+	return makeStops(route, continent)
+end
+
+function Route.PullTurnIns(route, start)
+	return bringTurnInsForward(route, start)
 end

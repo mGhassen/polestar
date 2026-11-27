@@ -25,8 +25,16 @@ if not ok then
 	return
 end
 
--- No RegisterGuide at load: keep it out of Guides / Community. The guide is
--- registered only when the player hits Start on the Route rail.
+-- Must register a guide at load: a pack with zero guides is marked "broken"
+-- and later RegisterGuide / SetGuide fail ("pack broken"). Listed under
+-- Miscellaneous; Start still goes through the Route rail.
+do
+	local regOk, regErr = Polestar.RegisterGuide(ns.Route.StubGuide())
+	if not regOk then
+		ns.Print("RegisterGuide failed: " .. tostring(regErr))
+		return
+	end
+end
 
 if not ns.Page.Register() then
 	ns.Print("Could not register hub section Route (Polestar UI missing?). Use /zr on.")
@@ -43,6 +51,7 @@ local function syncActive(guideId)
 	else
 		ns.Map.Deactivate()
 	end
+	if ns.Integrate then ns.Integrate.OnGuideChanged(guideId) end
 end
 
 Polestar.On("GUIDE_CHANGED", function(guideId)
@@ -86,8 +95,17 @@ boot:SetScript("OnEvent", function(self, _, name)
 				ns.Map.Refresh()
 			end
 		end
-		if ns.Settings.Replans(key) then
+		if key == "integrateSideQuests" then
+			if ns.Settings.Get("integrateSideQuests") then
+				ns.Integrate.Request(true)
+			else
+				ns.Integrate.Clear()
+			end
+		elseif ns.Settings.Replans(key) then
 			ns.Route.Plan(true)
+			if ns.Settings.Get("integrateSideQuests") then
+				ns.Integrate.Request(true)
+			end
 		end
 		if ns.Page and ns.Page.RefreshSettings then ns.Page.RefreshSettings() end
 	end)
@@ -103,15 +121,33 @@ events:SetScript("OnEvent", function(_, event, arg1)
 	local UI = Polestar and Polestar.UI
 	local P = UI and UI.Picker
 	local onPage = P and P.Section and P.Section() == "Route"
+	local integrating = ns.Settings and ns.Settings.Get("integrateSideQuests")
 	if event == "PLAYER_REGEN_ENABLED" then
 		if ns.Route.IsOpen() or onPage then ns.Route.Plan(true) end
+		if integrating then ns.Integrate.Request(true) end
 		return
 	end
-	-- Quest log / zone: one settled plan, signature-gated (not every event).
 	if ns.Route.IsOpen() or onPage then
 		ns.Route.Plan(false)
 	end
+	if integrating then
+		ns.Integrate.Request(false)
+	end
 end)
+
+-- Available-quest churn (planAhead) — signature picks up the new list.
+if Polestar and Polestar.On then
+	Polestar.On("QUESTDB_UPDATED", function()
+		local mode = ns.Settings and ns.Settings.Get("planAhead")
+		if not mode or mode == "off" then return end
+		local UI = Polestar.UI
+		local P = UI and UI.Picker
+		local onPage = P and P.Section and P.Section() == "Route"
+		if ns.Route.IsOpen() or onPage then
+			ns.Route.Plan(false)
+		end
+	end)
+end
 
 --------------------------------------------------------------------------------
 -- Slash

@@ -12,34 +12,54 @@ local Map = ns.Map
 local LAYER = "zoneroute.stops"
 local QUEST_LAYERS = { "quests.objectives", "quests.turnin", "quests.available" }
 local active = false
-local questieHooked, blizzardHooked, pinLookHooked
+local questieHooked, blizzardHooked
 local hideSet = {}
 
--- Distinct fills per stop index (cycle). Turn-ins keep a warm rim.
-local PALETTE = {
-	{ 0.95, 0.55, 0.22 }, -- orange
-	{ 0.30, 0.72, 0.95 }, -- sky
-	{ 0.40, 0.82, 0.45 }, -- green
-	{ 0.82, 0.42, 0.88 }, -- magenta
-	{ 0.95, 0.78, 0.22 }, -- gold
-	{ 0.48, 0.52, 0.95 }, -- indigo
-	{ 0.95, 0.40, 0.48 }, -- coral
-	{ 0.25, 0.82, 0.72 }, -- teal
-}
-local PIN_SIZE = 30
-local PIN_MINI = 24
-local TEXT_DARK = { 0.08, 0.09, 0.12, 1 }
-local RIM_TURNIN = { 1.0, 0.92, 0.45 }
-local RIM_OBJECTIVE = { 1, 1, 1 }
+-- Polestar map: medallion glyphs; step # on badge (map marks hide text).
+local PIN_SIZE = 22
+local PIN_MINI = 18
 
-local function stopColor(i, kind)
-	local c = PALETTE[((i - 1) % #PALETTE) + 1]
-	-- Slightly brighter on the live (first) stop.
-	local boost = i == 1 and 1.05 or 1
-	local r = math.min(1, c[1] * boost)
-	local g = math.min(1, c[2] * boost)
-	local b = math.min(1, c[3] * boost)
-	return { r, g, b, 1 }, kind == "turnin" and RIM_TURNIN or RIM_OBJECTIVE
+local COLOR_GOAL = {
+	kill = "danger",
+	collect = "item",
+	interact = "place",
+	talk = "place",
+	use = "item",
+	complete = "place",
+	accept = "quest",
+	turnin = "quest",
+	pickup = "quest",
+}
+
+local function themeRGBA(name, fallback)
+	local T = Polestar and Polestar.Theme
+	if T and T.Color then
+		local ok, r, g, b, a = pcall(T.Color, name)
+		if ok and type(r) == "number" then return { r, g, b, a or 1 } end
+	end
+	return fallback
+end
+
+local function stopTint(stop)
+	local t = stop.kind == "pickup" and "accept"
+		or stop.kind == "turnin" and "turnin"
+		or stop.goalType
+		or (stop.goals and stop.goals[1] and stop.goals[1].t)
+	local token = (t and COLOR_GOAL[t]) or COLOR_GOAL[stop.kind] or "quest"
+	return themeRGBA(token, { 0.90, 0.73, 0.40, 1 })
+end
+
+-- Trail needs continent + world yards. Stops sometimes only have map %.
+local function trailPoint(stop)
+	if stop.c and stop.x and stop.y then
+		return { c = stop.c, wx = stop.x, wy = stop.y }
+	end
+	if not (stop.map and stop.mx and stop.my) then return nil end
+	local Compat = Polestar and Polestar.Compat
+	if not (Compat and Compat.MapToWorld) then return nil end
+	local c, wx, wy = Compat.MapToWorld(stop.map, stop.mx, stop.my, stop.f)
+	if not (c and wx and wy) then return nil end
+	return { c = c, wx = wx, wy = wy }
 end
 
 local function pins()
@@ -74,13 +94,6 @@ local function hideQuestLayers()
 	end
 end
 
-local function clearRoute()
-	local P = pins()
-	if not P then return end
-	if P.ClearLayer then P.ClearLayer(LAYER) end
-	if P.ClearTrail then P.ClearTrail() end
-end
-
 local function inSuppressedInstance()
 	local inInst, instType = IsInInstance and IsInInstance()
 	if not inInst then return false end
@@ -88,12 +101,53 @@ local function inSuppressedInstance()
 	return setting("hideInInstances", true) ~= false
 end
 
+-- Own SetTrail calls flip this so the arrow's SetTrail hook can restore us.
+local publishingTrail = false
+
+local function buildTrail(stops)
+	local trail = {}
+	for _, stop in ipairs(stops or {}) do
+		local pt = trailPoint(stop)
+		if pt then trail[#trail + 1] = pt end
+	end
+	return trail
+end
+
+local function publishTrail(trail, showMini)
+	local P = pins()
+	if not (P and P.SetTrail) then return end
+	if not trail or #trail == 0 then
+		if P.ClearTrail then
+			publishingTrail = true
+			P.ClearTrail()
+			publishingTrail = false
+		end
+		return
+	end
+	local run = { live = true }
+	for i, p in ipairs(trail) do run[i] = p end
+	publishingTrail = true
+	P.SetTrail({ run }, {
+		world = true,
+		minimap = showMini and true or false,
+		color = themeRGBA("accent", { 0.90, 0.73, 0.40 }),
+	})
+	publishingTrail = false
+end
+
+local function clearRoute()
+	local P = pins()
+	if not P then return end
+	if P.ClearLayer then P.ClearLayer(LAYER) end
+	publishTrail(nil, false)
+end
+
 local function drawRoute()
 	local P = pins()
 	if not P then return end
 	if inSuppressedInstance() then
 		if P.ClearLayer then P.ClearLayer(LAYER) end
-		if P.ClearTrail then P.ClearTrail() end
+		publishTrail(nil, false)
 		return
 	end
 	local showPins = setting("showMapPins", true) ~= false
@@ -104,47 +158,39 @@ local function drawRoute()
 	local miniScale = tonumber(setting("minimapMarkerScale", 1)) or 1
 	local limit = tonumber(setting("waypointsShown", 0)) or 0
 	local stops = ns.Route.Stops() or {}
-	local list, trail = {}, {}
+	local list = {}
 	local drawn = 0
 
 	if showPins then
 		for i, stop in ipairs(stops) do
 			if limit > 0 and drawn >= limit then break end
 			if stop.map and stop.mx and stop.my then
-				local fill, rim = stopColor(i, stop.kind)
+				local detail = stop.detail or stop.title or "?"
+				local tip = string.format("%d. %s", i, stop.title or "?")
+				if stop.level then tip = string.format("%d. [%s] %s", i, stop.level, stop.title or "?") end
+				if detail and detail ~= stop.title then tip = tip .. "\n" .. detail end
+				local _, verb, mapIcon = ns.Icons.ForStop(stop)
+				local tint = stopTint(stop)
 				local pin = {
 					zr = true,
 					map = stop.map,
 					x = stop.mx,
 					y = stop.my,
 					f = stop.f,
+					icon = mapIcon or ns.Icons.MapIcon(verb),
 					size = PIN_SIZE * scale,
 					minimapSize = PIN_MINI * miniScale,
 					grow = 1.15 * scale,
-					color = fill,
-					rimColor = rim,
-					tooltip = string.format("%d. %s", i, stop.title or "?"),
+					color = tint,
+					tooltip = tip,
 					priority = math.max(0, 200 - i),
 					glow = i == 1,
 					pulse = i == 1,
+					ring = i == 1 and { 0.95, 0.85, 0.35, 0.95 } or nil,
 				}
-				if showNums then
-					pin.text = tostring(i)
-					pin.textScale = 0.95
-					pin.textOutline = "OUTLINE"
-					pin.textColor = TEXT_DARK
-				end
+				if showNums then pin.badge = i end
 				list[#list + 1] = pin
 				drawn = drawn + 1
-			end
-			if showTrail and stop.c and stop.x and stop.y then
-				trail[#trail + 1] = { c = stop.c, wx = stop.x, wy = stop.y }
-			end
-		end
-	elseif showTrail then
-		for _, stop in ipairs(stops) do
-			if stop.c and stop.x and stop.y then
-				trail[#trail + 1] = { c = stop.c, wx = stop.x, wy = stop.y }
 			end
 		end
 	end
@@ -152,12 +198,36 @@ local function drawRoute()
 	if P.SetLayer then
 		P.SetLayer(LAYER, list, { world = true, minimap = showMini and true or false })
 	end
-	if P.SetTrail and #trail > 0 then
-		local run = { live = true }
-		for i, p in ipairs(trail) do run[i] = p end
-		P.SetTrail({ run }, { world = true, minimap = showMini and true or false })
-	elseif P.ClearTrail then
-		P.ClearTrail()
+	if showTrail then
+		publishTrail(buildTrail(stops), showMini)
+	else
+		publishTrail(nil, showMini)
+	end
+end
+
+local function hookTrailRestore()
+	if Map._trailHooked then return end
+	local P = pins()
+	if not (P and P.SetTrail) then return end
+	Map._trailHooked = true
+	-- Arrow / Nav Layers overwrite Pins.SetTrail; put the zone route back.
+	hooksecurefunc(P, "SetTrail", function()
+		if publishingTrail or not active then return end
+		if setting("showTrail", true) == false then return end
+		ns.After(0, function()
+			if not active or publishingTrail then return end
+			publishTrail(buildTrail(ns.Route.Stops()), setting("showMinimapMarkers", true) ~= false)
+		end)
+	end)
+	if P.ClearTrail then
+		hooksecurefunc(P, "ClearTrail", function()
+			if publishingTrail or not active then return end
+			if setting("showTrail", true) == false then return end
+			ns.After(0, function()
+				if not active or publishingTrail then return end
+				publishTrail(buildTrail(ns.Route.Stops()), setting("showMinimapMarkers", true) ~= false)
+			end)
+		end)
 	end
 end
 
@@ -269,13 +339,12 @@ end
 --------------------------------------------------------------------------------
 
 local function hookPinLook()
-	if pinLookHooked then return end
+	if Map._pinLookHooked then return end
 	local P = pins()
 	if not (P and P.ApplyLook) then return end
-	pinLookHooked = true
+	Map._pinLookHooked = true
 	hooksecurefunc(P, "ApplyLook", function(f, p)
-		if not (active and p and p.zr and f and f.text) then return end
-		-- Optical center: number fonts sit a hair high in the disc.
+		if not (active and p and p.zr and f and f.text and p.text) then return end
 		f.text:SetJustifyH("CENTER")
 		f.text:SetJustifyV("MIDDLE")
 		f.text:ClearAllPoints()
@@ -292,6 +361,7 @@ function Map.Activate()
 	active = true
 	hideQuestLayers()
 	hookPinLook()
+	hookTrailRestore()
 	hookQuestie()
 	hookBlizzard()
 	Map.Refresh()

@@ -1,7 +1,7 @@
 --[[
 	Per-character settings (PolestarZoneRouteCharDB.settings).
 	Names lean on PWQL Routes where the behaviour maps; unused PWQL-only
-	features (party share, pick-up planning, arrow chrome) stay out until wired.
+	features (party share, arrow chrome) stay out until wired.
 ]]
 
 local ADDON, ns = ...
@@ -35,6 +35,13 @@ local DEFAULTS = {
 	includeElite = true,
 	includeDungeon = false,
 	includePvP = false,
+
+	-- Weave log quests that aren't in the active (non–Zone Route) guide.
+	integrateSideQuests = false,
+
+	-- Pick up quests along the route: "off" | "nearby" | "zone"
+	planAhead = "nearby",
+	localQuestRange = 400, -- yards for "nearby"
 }
 
 local REPLAN_KEYS = {
@@ -46,6 +53,9 @@ local REPLAN_KEYS = {
 	includeElite = true,
 	includeDungeon = true,
 	includePvP = true,
+	integrateSideQuests = true,
+	planAhead = true,
+	localQuestRange = true,
 }
 
 local MAP_KEYS = {

@@ -340,6 +340,147 @@ function Nodes.Build(yield)
 		end
 	end
 
+	-- Pick-ups: available quests you can accept, farm, and turn in in this zone.
+	local planAhead = ns.Settings and ns.Settings.Get("planAhead") or "nearby"
+	if planAhead ~= "off" then
+		local QuestDB = P.QuestDB
+		if QuestDB and QuestDB.Flush then pcall(QuestDB.Flush) end
+		local available = QuestDB and QuestDB.GetAvailableQuests and QuestDB.GetAvailableQuests() or {}
+		local heldSet = {}
+		for _, q in ipairs(held) do heldSet[q] = true end
+		local free = (Compat.GetLogCap and Compat.GetLogCap() or 40) - #held
+		if free < 0 then free = 0 end
+		local range = tonumber(ns.Settings and ns.Settings.Get("localQuestRange")) or 400
+		local range2 = range * range
+
+		local function nearestDist2(cands)
+			local best
+			for _, c in ipairs(cands or {}) do
+				local dx, dy = c.x - start.x, c.y - start.y
+				local d = dx * dx + dy * dy
+				if not best or d < best then best = d end
+			end
+			return best or math.huge
+		end
+
+		local pickups = {}
+		for _, q in ipairs(available) do
+			yield()
+			if not heldSet[q] and not questIds[q] then
+				local rec = Codex.Quest(q)
+				if rec and questAllowed(q, rec) then
+					local built = Lookup.QuestStep(rec, from, { direct = true })
+					local acceptGoal, turnGoal
+					local acceptPts = ns.Blobs.NewPoints()
+					local turnPts = ns.Blobs.NewPoints()
+					local objParts = {}
+					for i, g in ipairs(built and built.goals or {}) do
+						if g.t == "accept" then
+							acceptGoal = g
+							collectPlaces(g, zone, acceptPts)
+						elseif WORK[g.t] then
+							local pts = ns.Blobs.NewPoints()
+							collectPlaces(g, zone, pts)
+							if pts.count > 0 then
+								objParts[#objParts + 1] = { g = g, points = pts, oi = g.oi or i }
+							end
+						elseif g.t == "turnin" then
+							turnGoal = g
+							collectPlaces(g, zone, turnPts)
+						end
+					end
+					if not turnGoal and rec["end"] and Lookup.QuestEnd then
+						local finish = Lookup.QuestEnd(rec["end"], from, player, true)
+						if finish and finish.map and finish.x and finish.y and not finish.hostile then
+							turnGoal = {
+								t = "turnin",
+								quest = q,
+								title = rec.title,
+								map = finish.map,
+								x = finish.x,
+								y = finish.y,
+								f = finish.f,
+								npc = finish.npc,
+								npcName = finish.name,
+								object = finish.object,
+								objName = finish.name,
+							}
+							collectPlaces(turnGoal, zone, turnPts)
+						end
+					end
+					-- Finishable in-zone: giver and turn-in both here (talk quests OK with no objs).
+					if acceptGoal and acceptPts.count > 0 and turnGoal and turnPts.count > 0 then
+						local acceptCands = candidatesFromPoints(acceptPts, start)
+						local turnCands = candidatesFromPoints(turnPts, start)
+						if acceptCands and #acceptCands > 0 and turnCands and #turnCands > 0 then
+							local d2 = nearestDist2(acceptCands)
+							if planAhead == "zone" or d2 <= range2 then
+								local title = rec.title or ("#" .. q)
+								pickups[#pickups + 1] = {
+									q = q,
+									title = title,
+									acceptGoal = acceptGoal,
+									acceptCands = acceptCands,
+									objParts = objParts,
+									turnGoal = turnGoal,
+									turnCands = turnCands,
+									dist = d2,
+								}
+							end
+						end
+					end
+				end
+			end
+		end
+
+		table.sort(pickups, function(a, b)
+			if a.dist ~= b.dist then return a.dist < b.dist end
+			return a.q < b.q
+		end)
+
+		for i = 1, math.min(free, #pickups) do
+			local e = pickups[i]
+			local acceptNode = {
+				key = e.q .. ":pickup",
+				kind = "pickup",
+				quest = e.q,
+				title = e.title,
+				goal = e.acceptGoal,
+				candidates = e.acceptCands,
+				requires = {},
+			}
+			nodes[#nodes + 1] = acceptNode
+			local objectiveNodes = {}
+			for _, part in ipairs(e.objParts) do
+				local cands = candidatesFromPoints(part.points, start)
+				if cands and #cands > 0 then
+					local node = {
+						key = e.q .. ":o" .. part.oi,
+						kind = "objective",
+						quest = e.q,
+						title = e.title,
+						goal = part.g,
+						candidates = cands,
+						requires = { acceptNode },
+					}
+					nodes[#nodes + 1] = node
+					objectiveNodes[#objectiveNodes + 1] = node
+				end
+			end
+			nodes[#nodes + 1] = {
+				key = e.q .. ":turnIn",
+				kind = "turnin",
+				quest = e.q,
+				title = e.title,
+				goal = e.turnGoal,
+				candidates = e.turnCands,
+				requires = #objectiveNodes > 0 and objectiveNodes or { acceptNode },
+				ready = false,
+			}
+			questIds[e.q] = true
+		end
+	end
+
 	table.sort(nodes, byKey)
 	return nodes, start, from, questIds
 end

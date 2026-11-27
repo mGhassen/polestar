@@ -120,14 +120,25 @@ function SUI.Build(parent, shell)
 	toggle("hideInInstances", "Hide in instances", "Pause Zone Route map pins inside dungeons and battlegrounds.")
 	toggle("hideInRaids", "Hide in raids", "Pause Zone Route map pins inside raids.")
 
+	head("Active guide")
+	toggle("integrateSideQuests", "Integrate side quests",
+		"While on a leveling guide, weave log quests that aren't on that route (this zone) into the steps. Polestar's own guides can't be edited in place — opens a session clone \"Integrated · …\".")
+
 	head("What to route")
+	dropdown("planAhead", "Pick up along route", {
+		{ value = "off", text = "Off — log only" },
+		{ value = "nearby", text = "Nearby givers" },
+		{ value = "zone", text = "Whole zone" },
+	}, "Accept quests you’ll farm and turn in on this route (needs Polestar QuestDB).")
+	slider("localQuestRange", "Search range", 100, 800, 25, "%d yd",
+		"How far a giver can be for Nearby pick-ups.", nil, 400)
 	dropdown("highestQuestLevel", "Highest quest level", LEVEL_ABOVE,
-		"Skip log quests more than this many levels above you.")
+		"Skip quests more than this many levels above you.")
 	dropdown("lowestQuestLevel", "Lowest quest level", LEVEL_BELOW,
-		"Skip log quests more than this many levels below you.")
-	toggle("includeElite", "Elite / group quests", "Include elite or group-tagged quests from your log.")
-	toggle("includeDungeon", "Dungeon quests", "Include dungeon-tagged quests from your log.")
-	toggle("includePvP", "PvP quests", "Include PvP-tagged quests from your log.")
+		"Skip quests more than this many levels below you.")
+	toggle("includeElite", "Elite / group quests", "Include elite or group-tagged quests.")
+	toggle("includeDungeon", "Dungeon quests", "Include dungeon-tagged quests.")
+	toggle("includePvP", "PvP quests", "Include PvP-tagged quests.")
 
 	if W.SetDisabledWhen then
 		for _, entry in ipairs(rows) do
@@ -135,6 +146,10 @@ function SUI.Build(parent, shell)
 				local dep = entry.depends
 				W.SetDisabledWhen(entry.frame, function()
 					return ns.Settings.Get(dep) == false
+				end)
+			elseif entry.key == "localQuestRange" then
+				W.SetDisabledWhen(entry.frame, function()
+					return ns.Settings.Get("planAhead") ~= "nearby"
 				end)
 			end
 		end

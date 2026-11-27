@@ -2,7 +2,7 @@
 ## Title: Polestar Zone Route
 ## Notes: Zone quest route for Polestar: orders the objectives you hold in your current zone and plays them as a guide. Needs Polestar and Polestar_Codex.
 ## Author: Schmenka
-## Version: 0.1.0
+## Version: 0.2.0
 ## Category: Polestar
 ## Group: Polestar
 ## Dependencies: Polestar

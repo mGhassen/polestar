@@ -1,0 +1,117 @@
+--[[
+	Per-character settings (PolestarZoneRouteCharDB.settings).
+	Names lean on PWQL Routes where the behaviour maps; unused PWQL-only
+	features (party share, pick-up planning, arrow chrome) stay out until wired.
+]]
+
+local ADDON, ns = ...
+
+ns.Settings = ns.Settings or {}
+local Settings = ns.Settings
+
+local DEFAULTS = {
+	-- Zone: 0 = follow where you stand; else uiMapID.
+	zoneMap = 0,
+
+	-- Map markers (PWQL: showMap / showLine / hideQuestieIcons / scales)
+	showMapPins = true,
+	showStepNumbers = true,
+	showTrail = true,
+	showMinimapMarkers = true,
+	markerScale = 1,
+	minimapMarkerScale = 1,
+	waypointsShown = 0, -- 0 = whole route; else first N stops
+	hideQuestPins = true,
+
+	-- Route behaviour (PWQL: BringTurnInsForward + hide in instances)
+	bringTurnInsForward = true,
+	turnInReach = 300,
+	hideInInstances = true,
+	hideInRaids = true,
+
+	-- What to route from the log (PWQL level band + type filters)
+	highestQuestLevel = 3, -- levels above you still included (0 / 3 / 6 / 9)
+	lowestQuestLevel = 6, -- levels below you; 0 = no lower limit
+	includeElite = true,
+	includeDungeon = false,
+	includePvP = false,
+}
+
+local REPLAN_KEYS = {
+	zoneMap = true,
+	bringTurnInsForward = true,
+	turnInReach = true,
+	highestQuestLevel = true,
+	lowestQuestLevel = true,
+	includeElite = true,
+	includeDungeon = true,
+	includePvP = true,
+}
+
+local MAP_KEYS = {
+	showMapPins = true,
+	showStepNumbers = true,
+	showTrail = true,
+	showMinimapMarkers = true,
+	markerScale = true,
+	minimapMarkerScale = true,
+	waypointsShown = true,
+	hideQuestPins = true,
+}
+
+local listeners = {}
+local db
+
+function Settings.Defaults()
+	return DEFAULTS
+end
+
+function Settings.Replans(key)
+	return REPLAN_KEYS[key] and true or false
+end
+
+function Settings.AffectsMap(key)
+	return MAP_KEYS[key] and true or false
+end
+
+function Settings.Init()
+	_G.PolestarZoneRouteCharDB = _G.PolestarZoneRouteCharDB or {}
+	db = _G.PolestarZoneRouteCharDB
+	if type(db.settings) ~= "table" then db.settings = {} end
+	for k, v in pairs(DEFAULTS) do
+		if db.settings[k] == nil then db.settings[k] = v end
+	end
+end
+
+function Settings.Get(key)
+	if not db then Settings.Init() end
+	local v = db.settings[key]
+	if v == nil then return DEFAULTS[key] end
+	return v
+end
+
+function Settings.Set(key, value)
+	if not db then Settings.Init() end
+	if value == nil then
+		db.settings[key] = DEFAULTS[key]
+	else
+		db.settings[key] = value
+	end
+	for _, fn in ipairs(listeners) do
+		pcall(fn, key, Settings.Get(key))
+	end
+end
+
+function Settings.OnChange(fn)
+	if type(fn) == "function" then listeners[#listeners + 1] = fn end
+end
+
+function Settings.All()
+	if not db then Settings.Init() end
+	local out = {}
+	for k, v in pairs(DEFAULTS) do
+		local cur = db.settings[k]
+		out[k] = cur == nil and v or cur
+	end
+	return out
+end

@@ -1,0 +1,25 @@
+## Interface: 16001
+## Title: Polestar Zone Route
+## Notes: Zone quest route for Polestar: orders the objectives you hold in your current zone and plays them as a guide. Needs Polestar and Polestar_Codex.
+## Author: Schmenka
+## Version: 0.1.0
+## Category: Polestar
+## Group: Polestar
+## Dependencies: Polestar
+## OptionalDeps: Questie
+## SavedVariablesPerCharacter: PolestarZoneRouteCharDB
+## X-License: MIT
+## X-Polestar-Pack: zone-route
+## X-Polestar-Format: 11
+## X-Polestar-Needs: 0.4.1
+
+Core.lua
+Settings.lua
+SettingsUI.lua
+Solver.lua
+Blobs.lua
+Nodes.lua
+Route.lua
+Map.lua
+Page.lua
+Pack.lua

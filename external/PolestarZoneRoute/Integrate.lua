@@ -130,12 +130,16 @@ local function playerPos()
 end
 
 local function stopToStep(stop)
+	-- Prefer Route's step builder (goto + quest goal) so sides hold the arrow.
+	if ns.Route and ns.Route.StepFromStop then
+		return ns.Route.StepFromStop(stop)
+	end
 	local goals = {}
 	for i, g in ipairs(stop.goals or {}) do
 		goals[i] = copyGoal(g)
 	end
 	if #goals == 0 then
-		goals[1] = { t = "note", text = stop.detail or stop.title or "Side quest" }
+		goals[1] = { t = "task", text = stop.detail or stop.title or "Side quest" }
 	end
 	return {
 		title = stop.title or "Side quest",

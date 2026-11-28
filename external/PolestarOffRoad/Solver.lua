@@ -1,7 +1,7 @@
 --[[
 	Open TSP with precedence and multi-candidate nodes.
 	Derived from Pretty Wide Quest Log Routes-Solver.lua (MIT). Flights and
-	KeepCampsWhole omitted for Zone Route v1.
+	KeepCampsWhole omitted for Off Road v1.
 ]]
 
 local ADDON, ns = ...

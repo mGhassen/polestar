@@ -117,8 +117,8 @@ function SUI.Build(parent, shell)
 	head("Route")
 	toggle("bringTurnInsForward", "Bring turn-ins forward", "Hand in ready quests when you pass near the NPC.")
 	slider("turnInReach", "Turn-in reach", 100, 600, 25, "%d yd", "How close a ready hand-in can be to pull it forward.", "bringTurnInsForward", 300)
-	toggle("hideInInstances", "Hide in instances", "Pause Zone Route map pins inside dungeons and battlegrounds.")
-	toggle("hideInRaids", "Hide in raids", "Pause Zone Route map pins inside raids.")
+	toggle("hideInInstances", "Hide in instances", "Pause Off Road map pins inside dungeons and battlegrounds.")
+	toggle("hideInRaids", "Hide in raids", "Pause Off Road map pins inside raids.")
 
 	head("Active guide")
 	toggle("integrateSideQuests", "Integrate side quests",
@@ -168,7 +168,7 @@ end
 
 function SUI.Render()
 	if not root or not W then return end
-	W.ShellTitle(hub, "Route", "Settings")
+	W.ShellTitle(hub, "Off Road", "Settings")
 	local MW = (hub and hub.BodyWidth) or 640
 	body:SetWidth(MW)
 	local contentW = MW - PAD * 2

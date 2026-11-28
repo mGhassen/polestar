@@ -1,10 +1,10 @@
 --[[
 	Integrate side quests (in the log, not in the active guide) into that
-	guide's route using the Zone Route solver.
+	guide's route using the Off Road solver.
 
 	Community / pack guides: Polestar.API.ReplaceSteps.
 	Polestar's own guides: refused by ReplaceSteps — we open a session clone
-	under zone-route/integrated instead.
+	under off-road/integrated instead.
 ]]
 
 local ADDON, ns = ...
@@ -12,7 +12,7 @@ local ADDON, ns = ...
 ns.Integrate = ns.Integrate or {}
 local Integ = ns.Integrate
 
-local INTEGRATED_ID = "zone-route/integrated"
+local INTEGRATED_ID = "off-road/integrated"
 local SETTLE = 1.0
 
 local baseByGuide = {} -- [guideId] = { steps = {...}, title = "..." }
@@ -189,7 +189,7 @@ local function weave(baseSteps, live, sideStops)
 			gi = gi + 1
 		end
 	end
-	if #out == 0 then out[1] = { title = "Zone route", goals = { { t = "note", text = "No steps left." } } } end
+	if #out == 0 then out[1] = { title = "Off Road", goals = { { t = "note", text = "No steps left." } } } end
 	return out
 end
 
@@ -327,7 +327,7 @@ local function run()
 		return
 	end
 	if g.id == ns.GUIDE_ID then
-		setStatus("Integrate applies to leveling guides, not Zone Route.", true)
+		setStatus("Integrate applies to leveling guides, not Off Road.", true)
 		return
 	end
 
@@ -402,7 +402,7 @@ local function run()
 		end
 		local UI = Polestar and Polestar.UI
 		local P = UI and UI.Picker
-		if P and P.Section and P.Section() == "Route" and ns.Page and ns.Page.Render then
+		if P and P.Section and P.Section() == "OffRoad" and ns.Page and ns.Page.Render then
 			ns.Page.Render()
 		end
 	end)

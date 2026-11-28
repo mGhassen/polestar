@@ -1,5 +1,5 @@
 --[[
-	While Zone Route is the active guide: hide Polestar quest pin layers,
+	While Off Road is the active guide: hide Polestar quest pin layers,
 	draw route stops + trail, and hide matching Questie / Blizzard quest pins.
 	Pins.* is not in Polestar's versioned public API — may change between releases.
 ]]
@@ -251,10 +251,10 @@ local function applyQuestieIcon(icon)
 	while pin and not pin.Hide do pin = pin.GetParent and pin:GetParent() end
 	if not pin or not pin.Hide then return end
 	if id and hideSet[id] and active then
-		pin.hiddenByZoneRoute = true
+		pin.hiddenByOffRoad = true
 		pin:Hide()
-	elseif pin.hiddenByZoneRoute then
-		pin.hiddenByZoneRoute = nil
+	elseif pin.hiddenByOffRoad then
+		pin.hiddenByOffRoad = nil
 		pin:Show()
 	end
 end
@@ -311,10 +311,10 @@ local function applyBlizzard()
 	for pin in WorldMapFrame:EnumeratePinsByTemplate("QuestPinTemplate") do
 		local q = pin.questID or pin.questId
 		if q and hideSet[q] then
-			pin.hiddenByZoneRoute = true
+			pin.hiddenByOffRoad = true
 			pin:Hide()
-		elseif pin.hiddenByZoneRoute then
-			pin.hiddenByZoneRoute = nil
+		elseif pin.hiddenByOffRoad then
+			pin.hiddenByOffRoad = nil
 			pin:Show()
 		end
 	end

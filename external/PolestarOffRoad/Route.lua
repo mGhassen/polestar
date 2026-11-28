@@ -87,7 +87,7 @@ end
 local function stubSteps(text)
 	return {
 		{
-			title = "Zone route",
+			title = "Off Road",
 			goals = {
 				{
 					t = "task",
@@ -485,7 +485,7 @@ local function runJob(preview)
 		job = nil
 		planner:Hide()
 		if Route.IsOpen() then
-			applySteps(stubSteps(reason == "combat" and "Zone Route waits until combat ends."
+			applySteps(stubSteps(reason == "combat" and "Off Road waits until combat ends."
 				or "Polestar Codex could not load (" .. tostring(reason) .. ")."))
 		end
 		notify()
@@ -583,7 +583,7 @@ function Route.Plan(force)
 		-- Hub open without the guide: still allow a soft preview.
 		local UI = Polestar and Polestar.UI
 		local P = UI and UI.Picker
-		if P and P.Section and P.Section() == "Route" then preview = true end
+		if P and P.Section and P.Section() == "OffRoad" then preview = true end
 		Route.RequestPlan(f == true, preview or Route.IsOpen())
 	end)
 end
@@ -637,11 +637,11 @@ function Route.StubGuide()
 	return {
 		id = ns.GUIDE_ID,
 		pack = ns.PACK_ID,
-		title = "Zone route",
+		title = "Off Road",
 		category = "Miscellaneous",
 		author = "Schmenka",
 		version = 1,
-		steps = stubSteps("Started from + → Route. Stops update as you clear the zone."),
+		steps = stubSteps("Started from + → Off Road. Stops update as you clear the zone."),
 	}
 end
 

@@ -1,13 +1,13 @@
 local ADDON, ns = ...
-_G.PolestarZoneRoute = ns
+_G.PolestarOffRoad = ns
 
 ns.ADDON = ADDON
-ns.PACK_ID = "zone-route"
-ns.GUIDE_ID = "zone-route/current"
-ns.VERSION = "0.2.0"
+ns.PACK_ID = "off-road"
+ns.GUIDE_ID = "off-road/current"
+ns.VERSION = "0.3.0"
 
 function ns.Print(msg)
-	local text = "|cff7ec8e3Zone Route|r: " .. tostring(msg)
+	local text = "|cff7ec8e3Off Road|r: " .. tostring(msg)
 	if DEFAULT_CHAT_FRAME then
 		DEFAULT_CHAT_FRAME:AddMessage(text)
 	end

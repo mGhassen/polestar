@@ -11,7 +11,7 @@ dofile = dofile
 local function loadmod(name, chunk)
 	local fn = assert(loadfile(name))
 	setfenv(fn, setmetatable({ wipe = wipe }, { __index = _G }))
-	fn("PolestarZoneRoute", ns)
+	fn("PolestarOffRoad", ns)
 end
 
 -- Core pieces without WoW
@@ -25,7 +25,7 @@ do
 		local src = f:read("*a")
 		f:close()
 		-- Strip "local ADDON, ns = ..." and inject ns
-		src = src:gsub("local ADDON, ns = %.%.%.", "local ADDON, ns = 'PolestarZoneRoute', select(1, ...)")
+		src = src:gsub("local ADDON, ns = %.%.%.", "local ADDON, ns = 'PolestarOffRoad', select(1, ...)")
 		local fn, err = loadstring(src, file)
 		if not fn then error(err) end
 		fn(ns)
@@ -36,7 +36,7 @@ do
 		local src = f:read("*a")
 		f:close()
 		local fn = assert(loadstring(src, file))
-		fn("PolestarZoneRoute", ns)
+		fn("PolestarOffRoad", ns)
 	end
 	run("Blobs.lua")
 	run("Solver.lua")

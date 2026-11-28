@@ -1,5 +1,5 @@
 --[[
-	Per-character settings (PolestarZoneRouteCharDB.settings).
+	Per-character settings (PolestarOffRoadCharDB.settings).
 	Names lean on PWQL Routes where the behaviour maps; unused PWQL-only
 	features (party share, arrow chrome) stay out until wired.
 ]]
@@ -36,7 +36,7 @@ local DEFAULTS = {
 	includeDungeon = false,
 	includePvP = false,
 
-	-- Weave log quests that aren't in the active (non–Zone Route) guide.
+	-- Weave log quests that aren't in the active (non–Off Road) guide.
 	integrateSideQuests = false,
 
 	-- Pick up quests along the route: "off" | "nearby" | "zone"
@@ -85,8 +85,12 @@ function Settings.AffectsMap(key)
 end
 
 function Settings.Init()
-	_G.PolestarZoneRouteCharDB = _G.PolestarZoneRouteCharDB or {}
-	db = _G.PolestarZoneRouteCharDB
+	-- Migrate from Polestar Zone Route SV name if present.
+	if type(_G.PolestarOffRoadCharDB) ~= "table" and type(_G.PolestarZoneRouteCharDB) == "table" then
+		_G.PolestarOffRoadCharDB = _G.PolestarZoneRouteCharDB
+	end
+	_G.PolestarOffRoadCharDB = _G.PolestarOffRoadCharDB or {}
+	db = _G.PolestarOffRoadCharDB
 	if type(db.settings) ~= "table" then db.settings = {} end
 	for k, v in pairs(DEFAULTS) do
 		if db.settings[k] == nil then db.settings[k] = v end

@@ -3,7 +3,7 @@
 ## Summary
 
 ```
-Polestar tells you the path. Life fills your quest log anyway. Zone Route cleans the zone you’re in and puts the arrow back on something that makes sense.
+Polestar tells you the path. Life fills your quest log anyway. Off Road cleans the zone you’re in and puts the arrow back on something that makes sense.
 ```
 
 ## Description
@@ -18,7 +18,7 @@ You’re following a leveling guide in Polestar — then you grab a ! on the way
 Polestar is great at “do this next step.”  
 It’s not built to look at **everything you’re carrying right now in this zone** and say: here’s the smart path through it.
 
-**That’s what Zone Route adds.**
+**That’s what Off Road adds.**
 
 ---
 
@@ -27,7 +27,7 @@ It’s not built to look at **everything you’re carrying right now in this zon
 Guides assume you stick to the script.  
 Players don’t.
 
-Zone Route is the quality-of-life piece for the messy middle:
+Off Road is the quality-of-life piece for the messy middle:
 
 * You’re mid-zone with a stuffed log and the guide has moved on
 * You went off-route and now you’re staring at yellow dots with no priority
@@ -52,12 +52,12 @@ Filters for elites, dungeons, PvP, and level so the route stays yours.
 
 ### How to use it
 
-1. Polestar → **+** → **Route**
+1. Polestar → **+** → **Off Road**
 2. Pick the zone (or Current)
 3. **Start guide**
 4. Follow the arrow
 
-`/zr` to start · `/zr off` to stop · `/zr plan` to rebuild
+`/or` to start · `/or off` to stop · `/or plan` to rebuild
 
 ---
 
@@ -69,7 +69,7 @@ Optional: **Questie** for the familiar icons on the route.
 ---
 
 Polestar keeps you on a path.  
-**Zone Route cleans up after you leave it.**
+**Off Road cleans up after you leave it.**
 
 Author: **Schmenka**
 ```

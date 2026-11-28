@@ -14,11 +14,11 @@ local ok, err = Polestar.RegisterPack({
 	addon = ADDON,
 	id = ns.PACK_ID,
 	format = 11,
-	title = "Zone Route",
+	title = "Off Road",
 	author = "Schmenka",
 	version = ns.VERSION,
 	license = "MIT",
-	notes = "Zone quest route: open + → Route, pick a zone, then Start guide.",
+	notes = "Off-route planner: open + → Off Road, pick a zone, then Start guide.",
 })
 if not ok then
 	ns.Print("RegisterPack failed: " .. tostring(err))
@@ -27,7 +27,7 @@ end
 
 -- Must register a guide at load: a pack with zero guides is marked "broken"
 -- and later RegisterGuide / SetGuide fail ("pack broken"). Listed under
--- Miscellaneous; Start still goes through the Route rail.
+-- Miscellaneous; Start still goes through the Off Road rail.
 do
 	local regOk, regErr = Polestar.RegisterGuide(ns.Route.StubGuide())
 	if not regOk then
@@ -37,11 +37,11 @@ do
 end
 
 if not ns.Page.Register() then
-	ns.Print("Could not register hub section Route (Polestar UI missing?). Use /zr on.")
+	ns.Print("Could not register hub section Off Road (Polestar UI missing?). Use /or on.")
 end
 
 --------------------------------------------------------------------------------
--- Map layer follows our guide tab only (started from the Route rail)
+-- Map layer follows our guide tab only (started from the Off Road rail)
 --------------------------------------------------------------------------------
 
 local function syncActive(guideId)
@@ -120,7 +120,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
 	end
 	local UI = Polestar and Polestar.UI
 	local P = UI and UI.Picker
-	local onPage = P and P.Section and P.Section() == "Route"
+	local onPage = P and P.Section and P.Section() == "OffRoad"
 	local integrating = ns.Settings and ns.Settings.Get("integrateSideQuests")
 	if event == "PLAYER_REGEN_ENABLED" then
 		if ns.Route.IsOpen() or onPage then ns.Route.Plan(true) end
@@ -142,7 +142,7 @@ if Polestar and Polestar.On then
 		if not mode or mode == "off" then return end
 		local UI = Polestar.UI
 		local P = UI and UI.Picker
-		local onPage = P and P.Section and P.Section() == "Route"
+		local onPage = P and P.Section and P.Section() == "OffRoad"
 		if ns.Route.IsOpen() or onPage then
 			ns.Route.Plan(false)
 		end
@@ -153,16 +153,18 @@ end
 -- Slash
 --------------------------------------------------------------------------------
 
-SLASH_POLESTARZONEROUTE1 = "/zoneroute"
-SLASH_POLESTARZONEROUTE2 = "/zr"
+SLASH_POLESTAROFFROAD1 = "/offroad"
+SLASH_POLESTAROFFROAD2 = "/or"
+SLASH_POLESTAROFFROAD3 = "/zr"
+SLASH_POLESTAROFFROAD4 = "/zoneroute"
 
-SlashCmdList.POLESTARZONEROUTE = function(msg)
+SlashCmdList.POLESTAROFFROAD = function(msg)
 	msg = type(msg) == "string" and msg:lower():match("^%s*(%S*)") or ""
 	if msg == "off" then
 		if ns.Route.Stop() then
 			ns.Print("Off.")
 		else
-			ns.Print("Zone route is not open.")
+			ns.Print("Off Road is not open.")
 		end
 		return
 	end
@@ -178,10 +180,10 @@ SlashCmdList.POLESTARZONEROUTE = function(msg)
 	-- on / default
 	local okStart, why = ns.Route.Start()
 	if not okStart then
-		ns.Print("Could not open Zone route (" .. tostring(why) .. ").")
+		ns.Print("Could not open Off Road (" .. tostring(why) .. ").")
 		return
 	end
-	ns.Print("Guide started — use + → Route.")
+	ns.Print("Guide started — use + → Off Road.")
 end
 
-ns.Print("Loaded. Open + → Route to plan a zone, then Start guide.")
+ns.Print("Loaded. Open + → Off Road to plan a zone, then Start guide.")

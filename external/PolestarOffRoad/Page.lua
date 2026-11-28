@@ -1,5 +1,5 @@
 --[[
-	Hub section "Route": sidebar pages Route + Settings.
+	Hub section "Off Road": sidebar pages Route + Settings.
 ]]
 
 local ADDON, ns = ...
@@ -7,7 +7,7 @@ local ADDON, ns = ...
 ns.Page = ns.Page or {}
 local Page = ns.Page
 
-local KEY = "Route"
+local KEY = "OffRoad"
 local PAD = 24
 local ROW_H = 48
 
@@ -117,7 +117,7 @@ end
 
 local function renderRoute()
 	local zone = zoneName()
-	W.ShellTitle(hub, "Route", "Zone route · " .. zone)
+	W.ShellTitle(hub, "Off Road", "Off Road · " .. zone)
 
 	local MW = mainWidth()
 	body:SetWidth(MW)
@@ -196,7 +196,7 @@ local function renderRoute()
 		emptyNote:SetPoint("TOPLEFT", emptyTitle, "BOTTOMLEFT", 0, -10)
 		emptyNote:SetWidth(contentW)
 		emptyNote:SetText(err == "combat"
-			and "Zone Route will plan when you leave combat."
+			and "Off Road will plan when you leave combat."
 			or "Enable Polestar_Codex in AddOns, then /reload. Quest coordinates come from the Codex.")
 		emptyTitle:Show()
 		emptyNote:Show()
@@ -333,6 +333,7 @@ function Page.Nav()
 	}, tab
 end
 
+
 function Page.SetTab(key)
 	if key ~= "route" and key ~= "settings" then return end
 	tab = key
@@ -358,7 +359,7 @@ function Page.Register()
 	if sectionRegistered or not (UI and UI.RegisterSection and W) then return false end
 	local ok = UI.RegisterSection({
 		key = KEY,
-		label = "Route",
+		label = "Off Road",
 		icon = "icon-explore",
 		order = 25,
 		build = Page.Build,

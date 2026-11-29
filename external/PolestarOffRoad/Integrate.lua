@@ -326,8 +326,9 @@ local function run()
 		setStatus("Integrate: open a leveling guide first.", true)
 		return
 	end
+	-- Off Road already is the zone planner — nothing to weave into.
 	if g.id == ns.GUIDE_ID then
-		setStatus("Integrate applies to leveling guides, not Off Road.", true)
+		status = nil
 		return
 	end
 

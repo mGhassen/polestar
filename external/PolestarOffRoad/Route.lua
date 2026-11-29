@@ -441,9 +441,9 @@ local function yieldSlice()
 end
 
 function Route.CancelPlan()
+	-- Keep the lifetime OnUpdate handler; only clear the job and hide.
 	job, replanQueued, planning = nil, nil, false
 	planner:Hide()
-	planner:SetScript("OnUpdate", nil)
 end
 
 local function finishPlan(sig, made, ids)
@@ -454,8 +454,11 @@ local function finishPlan(sig, made, ids)
 	planning = false
 	job = nil
 	planner:Hide()
-	planner:SetScript("OnUpdate", nil)
 	if Route.IsOpen() then applySteps(stepsFromStops(stops)) end
+	-- Map must redraw even when ReplaceSteps is deferred / skipped (preview).
+	if ns.Map and ns.Map.IsActive and ns.Map.IsActive() then
+		ns.Map.Refresh()
+	end
 	notify()
 	if replanQueued then
 		replanQueued = nil

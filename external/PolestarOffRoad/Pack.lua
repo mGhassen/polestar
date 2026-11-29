@@ -172,14 +172,7 @@ local function questsOnStep(guideId, stepIndex)
 	return out
 end
 
-local function ignoreAndReplan(quests)
-	local any
-	for q in pairs(quests or {}) do
-		ns.Settings.IgnoreQuest(q, true)
-		any = true
-	end
-	if not any then return end
-	-- Drop matching stops immediately so the map doesn't wait on the planner.
+local function pruneStops(quests)
 	local kept, ids = {}, {}
 	for _, stop in ipairs(ns.Route.Stops() or {}) do
 		local drop
@@ -195,8 +188,43 @@ local function ignoreAndReplan(quests)
 		ns.Route.ReplaceStops(kept, ids)
 	end
 	if ns.Map and ns.Map.IsActive and ns.Map.IsActive() then ns.Map.Refresh() end
-	-- Rebuild guide steps without those quests (forced; ignore list is in the sig).
+end
+
+local function ignoreAndReplan(quests)
+	local any
+	for q in pairs(quests or {}) do
+		ns.Settings.IgnoreQuest(q, true)
+		any = true
+	end
+	if not any then return end
+	pruneStops(quests)
 	ns.Route.PlanNow()
+end
+
+local function restoreAndReplan(quests)
+	local any
+	for q in pairs(quests or {}) do
+		ns.Settings.IgnoreQuest(q, false)
+		any = true
+	end
+	if any and ns.Route.IsOpen and ns.Route.IsOpen() then ns.Route.PlanNow() end
+end
+
+local function questsForGoal(guideId, stepIndex, goalIndex)
+	local Guides = Polestar and Polestar.Guides
+	local g = Guides and Guides.Get and Guides.Get(guideId)
+	local st = g and g.steps and g.steps[stepIndex]
+	local goal = st and st.goals and st.goals[goalIndex]
+	if goal and goal.quest then return { [goal.quest] = true } end
+	-- goto / task tick: drop every quest on that stop.
+	return questsOnStep(guideId, stepIndex)
+end
+
+local function isManualTick(guideId, stepIndex, goalIndex)
+	local CS = Polestar and Polestar.CharState
+	local st = CS and CS()
+	local m = st and st.manual and st.manual[guideId]
+	return m and m[stepIndex .. ":" .. goalIndex] == "tick"
 end
 
 if Polestar and Polestar.On then
@@ -209,8 +237,7 @@ if Polestar and Polestar.On then
 		ignoreAndReplan({ [questID] = true })
 	end)
 	Polestar.On("PLAYER_UNSKIPPED_QUEST", function(questID)
-		ns.Settings.IgnoreQuest(questID, false)
-		if ns.Route.IsOpen and ns.Route.IsOpen() then ns.Route.PlanNow() end
+		restoreAndReplan({ [questID] = true })
 	end)
 end
 
@@ -224,21 +251,36 @@ do
 	end)
 end
 
--- Undo skip on our guide: put those quests back into the plan.
-if Polestar and Polestar.Engine and hooksecurefunc then
-	hooksecurefunc(Polestar.Engine, "Unskip", function(stepIndex)
-		local E = Polestar.Engine
-		local g = E.GetGuide and E.GetGuide()
-		if not (g and isOurGuide(g.id)) then return end
-		local qs = questsOnStep(g.id, stepIndex)
-		-- Step may already have been replanned away; also un-ignore nothing then.
-		local any
-		for q in pairs(qs) do
-			ns.Settings.IgnoreQuest(q, false)
-			any = true
+-- Undo skip / tick on our guide: put those quests back into the plan.
+if Polestar and Polestar.Engine then
+	local E = Polestar.Engine
+	if hooksecurefunc then
+		hooksecurefunc(E, "Unskip", function(stepIndex)
+			local g = E.GetGuide and E.GetGuide()
+			if not (g and isOurGuide(g.id)) then return end
+			restoreAndReplan(questsOnStep(g.id, stepIndex))
+		end)
+	end
+	-- Tick / untick: wrap so we see before→after (hooksecurefunc loses the return).
+	if E.ToggleGoal and not E._offRoadToggleGoal then
+		local orig = E.ToggleGoal
+		E._offRoadToggleGoal = true
+		function E.ToggleGoal(stepIndex, goalIndex)
+			local g = E.GetGuide and E.GetGuide()
+			local ours = g and isOurGuide(g.id)
+			local before = ours and isManualTick(g.id, stepIndex, goalIndex)
+			local ok = orig(stepIndex, goalIndex)
+			if not ok or not ours then return ok end
+			local after = isManualTick(g.id, stepIndex, goalIndex)
+			local qs = questsForGoal(g.id, stepIndex, goalIndex)
+			if after and not before then
+				ignoreAndReplan(qs)
+			elseif before and not after then
+				restoreAndReplan(qs)
+			end
+			return ok
 		end
-		if any and ns.Route.IsOpen and ns.Route.IsOpen() then ns.Route.PlanNow() end
-	end)
+	end
 end
 
 --------------------------------------------------------------------------------

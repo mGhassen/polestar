@@ -150,6 +150,98 @@ if Polestar and Polestar.On then
 end
 
 --------------------------------------------------------------------------------
+-- Skip a step / quest → drop it from the Off Road plan (map + guide steps)
+--------------------------------------------------------------------------------
+
+local function isOurGuide(id)
+	if not id then return false end
+	if id == ns.GUIDE_ID then return true end
+	local integ = ns.Integrate and ns.Integrate.IntegratedId and ns.Integrate.IntegratedId()
+	return integ and id == integ
+end
+
+local function questsOnStep(guideId, stepIndex)
+	local Guides = Polestar and Polestar.Guides
+	local g = Guides and Guides.Get and Guides.Get(guideId)
+	local st = g and g.steps and g.steps[stepIndex]
+	local out = {}
+	if not st then return out end
+	for _, goal in ipairs(st.goals or {}) do
+		if goal.quest then out[goal.quest] = true end
+	end
+	return out
+end
+
+local function ignoreAndReplan(quests)
+	local any
+	for q in pairs(quests or {}) do
+		ns.Settings.IgnoreQuest(q, true)
+		any = true
+	end
+	if not any then return end
+	-- Drop matching stops immediately so the map doesn't wait on the planner.
+	local kept, ids = {}, {}
+	for _, stop in ipairs(ns.Route.Stops() or {}) do
+		local drop
+		for q in pairs(stop.quests or {}) do
+			if quests[q] then drop = true; break end
+		end
+		if not drop then
+			kept[#kept + 1] = stop
+			for q in pairs(stop.quests or {}) do ids[q] = true end
+		end
+	end
+	if ns.Route.ReplaceStops then
+		ns.Route.ReplaceStops(kept, ids)
+	end
+	if ns.Map and ns.Map.IsActive and ns.Map.IsActive() then ns.Map.Refresh() end
+	-- Rebuild guide steps without those quests (forced; ignore list is in the sig).
+	ns.Route.PlanNow()
+end
+
+if Polestar and Polestar.On then
+	Polestar.On("PLAYER_SKIPPED_STEP", function(guideId, stepIndex)
+		if not isOurGuide(guideId) then return end
+		ignoreAndReplan(questsOnStep(guideId, stepIndex))
+	end)
+	Polestar.On("PLAYER_SKIPPED_QUEST", function(questID)
+		if not (ns.Route.IsOpen and ns.Route.IsOpen()) then return end
+		ignoreAndReplan({ [questID] = true })
+	end)
+	Polestar.On("PLAYER_UNSKIPPED_QUEST", function(questID)
+		ns.Settings.IgnoreQuest(questID, false)
+		if ns.Route.IsOpen and ns.Route.IsOpen() then ns.Route.PlanNow() end
+	end)
+end
+
+-- Clear ignore when the quest leaves the log.
+do
+	local clearFrame = CreateFrame("Frame")
+	clearFrame:RegisterEvent("QUEST_REMOVED")
+	clearFrame:RegisterEvent("QUEST_TURNED_IN")
+	clearFrame:SetScript("OnEvent", function(_, _, questID)
+		if questID then ns.Settings.ClearIgnoredQuest(questID) end
+	end)
+end
+
+-- Undo skip on our guide: put those quests back into the plan.
+if Polestar and Polestar.Engine and hooksecurefunc then
+	hooksecurefunc(Polestar.Engine, "Unskip", function(stepIndex)
+		local E = Polestar.Engine
+		local g = E.GetGuide and E.GetGuide()
+		if not (g and isOurGuide(g.id)) then return end
+		local qs = questsOnStep(g.id, stepIndex)
+		-- Step may already have been replanned away; also un-ignore nothing then.
+		local any
+		for q in pairs(qs) do
+			ns.Settings.IgnoreQuest(q, false)
+			any = true
+		end
+		if any and ns.Route.IsOpen and ns.Route.IsOpen() then ns.Route.PlanNow() end
+	end)
+end
+
+--------------------------------------------------------------------------------
 -- Slash
 --------------------------------------------------------------------------------
 
@@ -171,6 +263,12 @@ SlashCmdList.POLESTAROFFROAD = function(msg)
 	if msg == "plan" or msg == "refresh" then
 		ns.Route.PlanNow()
 		ns.Print("Replanning.")
+		return
+	end
+	if msg == "unskip" then
+		ns.Settings.ClearAllIgnored()
+		ns.Route.PlanNow()
+		ns.Print("Cleared skipped quests from the route — replanning.")
 		return
 	end
 	if msg == "page" or msg == "menu" then

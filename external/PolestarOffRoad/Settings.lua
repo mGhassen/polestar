@@ -92,9 +92,54 @@ function Settings.Init()
 	_G.PolestarOffRoadCharDB = _G.PolestarOffRoadCharDB or {}
 	db = _G.PolestarOffRoadCharDB
 	if type(db.settings) ~= "table" then db.settings = {} end
+	if type(db.ignoredQuests) ~= "table" then db.ignoredQuests = {} end
 	for k, v in pairs(DEFAULTS) do
 		if db.settings[k] == nil then db.settings[k] = v end
 	end
+end
+
+-- Quests the player skipped out of the Off Road route (still may be in the log).
+function Settings.IsQuestIgnored(q)
+	q = tonumber(q)
+	if not q then return false end
+	if not db then Settings.Init() end
+	if db.ignoredQuests[q] then return true end
+	local E = Polestar and Polestar.Engine
+	if E and E.IsQuestSkipped and E.IsQuestSkipped(q) then return true end
+	return false
+end
+
+function Settings.IgnoreQuest(q, on)
+	q = tonumber(q)
+	if not q then return end
+	if not db then Settings.Init() end
+	if on == false then
+		db.ignoredQuests[q] = nil
+	else
+		db.ignoredQuests[q] = true
+	end
+end
+
+function Settings.IgnoredSignature()
+	if not db then Settings.Init() end
+	local parts = {}
+	for q in pairs(db.ignoredQuests) do parts[#parts + 1] = tostring(q) end
+	table.sort(parts)
+	local E = Polestar and Polestar.Engine
+	if E and E.IsQuestSkipped then
+		-- Engine.SkipQuest set is not iterable publicly; signature still
+		-- changes via PLAYER_* events forcing a plan.
+	end
+	return table.concat(parts, ",")
+end
+
+function Settings.ClearIgnoredQuest(q)
+	Settings.IgnoreQuest(q, false)
+end
+
+function Settings.ClearAllIgnored()
+	if not db then Settings.Init() end
+	wipe(db.ignoredQuests)
 end
 
 function Settings.Get(key)

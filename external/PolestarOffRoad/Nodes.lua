@@ -242,8 +242,14 @@ function Nodes.Build(yield)
 		return true
 	end
 
+	local function isIgnored(q)
+		return ns.Settings and ns.Settings.IsQuestIgnored and ns.Settings.IsQuestIgnored(q)
+	end
+
 	for _, q in ipairs(held) do
 		yield()
+		-- Skipped out of the Off Road route: stay in the log, leave the plan.
+		if not isIgnored(q) then
 		local rec = Codex.Quest(q)
 		if rec and questAllowed(q, rec) then
 			local ready = Compat.IsQuestReadyForTurnIn(q) and true or false
@@ -338,6 +344,7 @@ function Nodes.Build(yield)
 				end
 			end
 		end
+		end -- not ignored
 	end
 
 	-- Pick-ups: available quests you can accept, farm, and turn in in this zone.
@@ -366,7 +373,7 @@ function Nodes.Build(yield)
 		local pickups = {}
 		for _, q in ipairs(available) do
 			yield()
-			if not heldSet[q] and not questIds[q] then
+			if not heldSet[q] and not questIds[q] and not isIgnored(q) then
 				local rec = Codex.Quest(q)
 				if rec and questAllowed(q, rec) then
 					local built = Lookup.QuestStep(rec, from, { direct = true })

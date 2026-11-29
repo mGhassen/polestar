@@ -3,8 +3,8 @@
 	guide's route using the Off Road solver.
 
 	Community / pack guides: Polestar.API.ReplaceSteps.
-	Polestar's own guides: refused by ReplaceSteps — we open a session clone
-	under off-road/integrated instead.
+	Polestar's own guides: refused by ReplaceSteps — session clone under
+	off-road/integrated in a second tab (does not steal the active guide).
 ]]
 
 local ADDON, ns = ...
@@ -262,31 +262,58 @@ local function applyMerged(guide, merged, _, sideCount)
 		return false, err
 	end
 
-	-- Polestar refuses ReplaceSteps on its own packs — session clone instead.
+	-- Polestar refuses ReplaceSteps on its own packs — session clone in a
+	-- separate tab (OpenTab activate=false) so the leveling guide stays put.
 	local steps = copySteps(merged)
 	local title = "Integrated · " .. (guide.title or "guide")
-	local def = {
-		id = INTEGRATED_ID,
-		pack = ns.PACK_ID,
-		title = title,
-		category = "Miscellaneous",
-		author = "Schmenka",
-		version = 1,
-		steps = steps,
-	}
-	local regOk, regErr = Polestar.RegisterGuide(def)
-	if not regOk then
-		setStatus("Could not clone guide: " .. tostring(regErr), true)
-		return false, regErr
+	local Guides = Polestar.Guides
+	local existing = Guides and Guides.Get and Guides.Get(INTEGRATED_ID)
+	if existing then
+		local okReplace, replaceErr = API.ReplaceSteps(INTEGRATED_ID, steps)
+		if not okReplace then
+			setStatus("Could not update clone: " .. tostring(replaceErr), true)
+			return false, replaceErr
+		end
+	else
+		local def = {
+			id = INTEGRATED_ID,
+			pack = ns.PACK_ID,
+			title = title,
+			category = "Miscellaneous",
+			author = "Schmenka",
+			version = 1,
+			steps = steps,
+		}
+		local regOk, regErr = Polestar.RegisterGuide(def)
+		if not regOk then
+			setStatus("Could not clone guide: " .. tostring(regErr), true)
+			return false, regErr
+		end
 	end
 	cloneSource = guide.id
 	mode = "clone"
-	if not E.SetGuide(INTEGRATED_ID) then
-		setStatus("Clone registered but could not open.", true)
-		return false, "setguide"
+
+	local alreadyOpen
+	for _, t in ipairs(E.GetTabs and E.GetTabs() or {}) do
+		if t.guideId == INTEGRATED_ID then alreadyOpen = true; break end
+	end
+	if not alreadyOpen then
+		if E.OpenTab then
+			-- false = don't activate: keep the current leveling guide focused.
+			if not E.OpenTab(INTEGRATED_ID, false) then
+				setStatus("Clone ready but could not open a tab (tabs full?).", true)
+				return false, "opentab"
+			end
+		elseif E.SetGuide then
+			-- No multi-tab: last resort, same as before.
+			if not E.SetGuide(INTEGRATED_ID) then
+				setStatus("Clone registered but could not open.", true)
+				return false, "setguide"
+			end
+		end
 	end
 	setStatus(string.format(
-		"Polestar guides can't be edited in place — opened \"%s\" with %d side stop%s (session).",
+		"Side quests in tab \"%s\" (%d stop%s) — your leveling guide stays open.",
 		title, sideCount or 0, (sideCount or 0) == 1 and "" or "s"), true)
 	return true
 end
@@ -301,10 +328,15 @@ local function restore()
 		if API and base and base.steps then
 			ns.After(0, function() API.ReplaceSteps(id, copySteps(base.steps)) end)
 		end
-	elseif mode == "clone" and E and cloneSource then
-		local src = cloneSource
+	elseif mode == "clone" and E then
+		-- Drop the session tab; leave the leveling guide alone.
 		ns.After(0, function()
-			if E.SetGuide then E.SetGuide(src) end
+			local tabs = E.GetTabs and E.GetTabs() or {}
+			for i = #tabs, 1, -1 do
+				if tabs[i].guideId == INTEGRATED_ID and E.CloseTab then
+					E.CloseTab(i)
+				end
+			end
 		end)
 	end
 	mode, cloneSource, lastSig, status = nil, nil, nil, nil

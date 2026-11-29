@@ -4,7 +4,7 @@ _G.PolestarOffRoad = ns
 ns.ADDON = ADDON
 ns.PACK_ID = "off-road"
 ns.GUIDE_ID = "off-road/current"
-ns.VERSION = "0.3.0"
+ns.VERSION = "0.3.2"
 
 function ns.Print(msg)
 	local text = "|cff7ec8e3Off Road|r: " .. tostring(msg)

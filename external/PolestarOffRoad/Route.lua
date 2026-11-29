@@ -47,6 +47,13 @@ function Route.Stops()
 	return stops
 end
 
+-- Immediate prune (skip): drop stops for ignored quests before the next plan.
+function Route.ReplaceStops(made, ids)
+	stops = made or {}
+	questIds = ids or {}
+	notify()
+end
+
 function Route.LastError()
 	return lastError
 end
@@ -390,9 +397,13 @@ local function signature()
 		tostring(S and S.Get("turnInReach") or 300),
 		tostring(S and S.Get("planAhead") or "nearby"),
 		tostring(S and S.Get("localQuestRange") or 400),
+		S and S.IgnoredSignature and S.IgnoredSignature() or "",
 	}
 	local held = Compat.GetLogQuests and Compat.GetLogQuests() or {}
 	for _, q in ipairs(held) do
+		if S and S.IsQuestIgnored and S.IsQuestIgnored(q) then
+			-- omitted from plan; still in sig via IgnoredSignature
+		else
 		local s = tostring(q)
 		if Compat.IsQuestReadyForTurnIn(q) then
 			s = s .. "r"
@@ -402,6 +413,7 @@ local function signature()
 			end
 		end
 		parts[#parts + 1] = s
+		end
 	end
 	-- Available pick-ups so QuestDB churn replans when planAhead is on.
 	local mode = S and S.Get("planAhead")

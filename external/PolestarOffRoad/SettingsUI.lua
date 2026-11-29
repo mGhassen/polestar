@@ -122,7 +122,7 @@ function SUI.Build(parent, shell)
 
 	head("Active guide")
 	toggle("integrateSideQuests", "Integrate side quests",
-		"While on a leveling guide, weave log quests that aren't on that route (this zone) into the steps. Polestar's own guides can't be edited in place — opens a session clone \"Integrated · …\".")
+		"While on a leveling guide, weave log quests that aren't on that route (this zone) into the steps. Polestar's own guides open a second tab \"Integrated · …\" without leaving your guide.")
 
 	head("What to route")
 	dropdown("planAhead", "Pick up along route", {

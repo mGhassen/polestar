@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.6
+
+- Chat is quiet by default. Enable **Write to chat** under Off Road settings for status / slash / load lines.
+
 ## 0.3.5
 
 - Tick / untick a goal on the Off Road guide drops or restores that quest on the route and map (same ignore list as Skip).

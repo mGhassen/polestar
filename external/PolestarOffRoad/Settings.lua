@@ -10,6 +10,9 @@ ns.Settings = ns.Settings or {}
 local Settings = ns.Settings
 
 local DEFAULTS = {
+	-- Chat: off by default (status / slash / load lines stay out of chat).
+	writeToChat = false,
+
 	-- Zone: 0 = follow where you stand; else uiMapID.
 	zoneMap = 0,
 

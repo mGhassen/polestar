@@ -104,6 +104,9 @@ function SUI.Build(parent, shell)
 	scroll:SetPoint("BOTTOMRIGHT", root, "BOTTOMRIGHT", -4, 4)
 	body = scroll.Child
 
+	head("General")
+	toggle("writeToChat", "Write to chat", "Echo status, slash replies, and load messages in the chat frame.")
+
 	head("Map markers")
 	toggle("showMapPins", "Map pins", "Route stops on the world map.")
 	toggle("showStepNumbers", "Step numbers", "Number each pin in route order.", "showMapPins")

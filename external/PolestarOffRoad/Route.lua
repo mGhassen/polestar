@@ -124,15 +124,47 @@ local function clampPct(v)
 	return v
 end
 
+-- Resolve NPC / object names the Engine's "from …" / "at …" lines need.
+local function fillNames(out)
+	local N = Polestar and Polestar.Names
+	if type(out.npc) == "number" and type(out.npcName) ~= "string" then
+		out.npcName = (N and N.Npc and N.Npc(out.npc)) or out.npcName
+	end
+	if type(out.object) == "number" and type(out.objName) ~= "string" then
+		out.objName = (N and N.Object and N.Object(out.object)) or out.objName
+	end
+	if type(out.item) == "number" and type(out.itemName) ~= "string" then
+		out.itemName = (N and N.Item and N.Item(out.item)) or out.itemName
+	end
+	if type(out.quest) == "number" and type(out.title) ~= "string" then
+		local Compat = Polestar and Polestar.Compat
+		out.title = (Compat and Compat.GetQuestTitle and Compat.GetQuestTitle(out.quest))
+			or (N and N.Quest and N.Quest(out.quest))
+			or ("#" .. tostring(out.quest))
+	end
+end
+
 -- Lookup goals carry floor ids, spawn blobs and giver candidates that
--- Guides.ReplaceSteps rejects. Strip those; keep a guide-valid quest goal.
+-- Guides.ReplaceSteps rejects. Strip those; keep a guide-valid quest goal
+-- with the fields Engine.describe needs (quest + NPC like a Polestar guide).
 local function goalAt(g, pt)
 	if type(g) ~= "table" then return nil end
+	local t = g.t
+	-- Placeholder talk (logLine, no npc): Guides still requires npc — emit kill.
+	if t == "talk" and g.logLine and type(g.npc) ~= "number" then
+		t = "kill"
+	end
+	local target = g.target
+	if type(target) ~= "string" then
+		if type(g.logLine) == "string" then target = g.logLine
+		elseif type(g.npcName) == "string" then target = g.npcName
+		end
+	end
 	local out = {
-		t = g.t,
+		t = t,
 		quest = g.quest,
 		title = g.title,
-		target = g.target or g.logLine,
+		target = target,
 		item = g.item,
 		itemName = g.itemName,
 		npc = g.npc,
@@ -143,7 +175,12 @@ local function goalAt(g, pt)
 		oi = g.oi,
 		text = g.text,
 		minLevel = g.minLevel,
+		note = type(g.note) == "string" and g.note or nil,
+		tame = g.tame and true or nil,
+		direct = g.direct and true or nil,
+		logLine = g.logLine and true or nil,
 	}
+	fillNames(out)
 	if pt and pt.map and pt.mx and pt.my then
 		out.map = pt.map
 		out.x, out.y = clampPct(pt.mx), clampPct(pt.my)
@@ -180,9 +217,8 @@ local function goalAt(g, pt)
 	return nil
 end
 
--- Every stop needs a blocking `goto` so the Engine never treats the step as
--- empty (quest goals alone can be unavailable/orphaned → "guide complete"
--- while the map still shows the route).
+-- Fallback travel pin when a stop has no quest goal that can carry coords
+-- (Engine would otherwise treat an empty / all-na step as guide-complete).
 local function gotoAt(stop)
 	if not (stop.map and stop.mx and stop.my) then return nil end
 	local x, y = clampPct(stop.mx), clampPct(stop.my)
@@ -357,12 +393,20 @@ local function stepsFromStops(made)
 	local steps = {}
 	for i, stop in ipairs(made) do
 		local goals = {}
-		local go = gotoAt(stop)
-		if go then goals[#goals + 1] = go end
+		local hasCoords = false
 		for _, g in ipairs(stop.goals or {}) do
-			-- Skip notes / nil; keep real quest verbs after the goto.
+			-- Quest verbs first (coords on the goal → Engine groups by NPC like Polestar).
 			if g and g.t and g.t ~= "note" and g.t ~= "goto" then
 				goals[#goals + 1] = g
+				if g.map and g.x and g.y then hasCoords = true end
+			end
+		end
+		-- Only add a bare goto when nothing else can lead the arrow.
+		if not hasCoords then
+			local go = gotoAt(stop)
+			if go then
+				table.insert(goals, 1, go)
+				hasCoords = true
 			end
 		end
 		if #goals == 0 then

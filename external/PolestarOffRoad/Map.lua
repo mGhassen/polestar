@@ -142,6 +142,95 @@ local function clearRoute()
 	publishTrail(nil, false)
 end
 
+-- Quest-style pin tip (title, level, NPC, objectives) — same shape as Polestar's quest pins.
+local function tipRGBA(name, fallback)
+	local T = Polestar and Polestar.Theme
+	if T and T.Color then
+		local ok, r, g, b, a = pcall(T.Color, name)
+		if ok and type(r) == "number" then return r, g, b, a or 1 end
+	end
+	return fallback[1], fallback[2], fallback[3], fallback[4] or 1
+end
+
+local function quoted(title)
+	local P = Polestar
+	if P and P.Quoted and title then return P.Quoted(title) end
+	return title and ('"' .. title .. '"') or ""
+end
+
+local function questIdsOnStop(stop)
+	local ids = {}
+	if type(stop.quests) == "table" then
+		for q in pairs(stop.quests) do
+			q = tonumber(q)
+			if q then ids[#ids + 1] = q end
+		end
+		table.sort(ids)
+		return ids
+	end
+	local q = tonumber(stop.quest)
+	if q then ids[1] = q end
+	return ids
+end
+
+local function stopWho(stop)
+	for _, g in ipairs(stop.goals or {}) do
+		local who = g.npcName or g.objName
+		if type(who) == "string" and who ~= "" then return who end
+	end
+	local d = stop.detail
+	if type(d) == "string" and d ~= "" and d ~= stop.title then return d end
+	return nil
+end
+
+local function questTooltip(stop, index)
+	return function(tt)
+		local Compat = Polestar and Polestar.Compat
+		local qr, qg, qb = tipRGBA("quest", { 1, 0.84, 0.45, 1 })
+		local dr, dg, db = tipRGBA("textDim", { 0.765, 0.793, 0.868, 1 })
+		local sr, sg, sb = tipRGBA("success", { 0.42, 0.85, 0.6, 1 })
+
+		local head
+		if stop.kind == "turnin" then
+			head = string.format("%d. Turn in", index)
+		elseif stop.kind == "pickup" then
+			head = string.format("%d. Accept", index)
+		else
+			head = string.format("%d. Objective", index)
+		end
+		tt:AddLine(head, 1, 1, 1)
+
+		local who = stopWho(stop)
+		if who then tt:AddLine(who, dr, dg, db) end
+
+		for _, qid in ipairs(questIdsOnStop(stop)) do
+			local title = Compat and Compat.GetQuestTitle and Compat.GetQuestTitle(qid)
+			title = title or (stop.quest == qid and stop.title) or ("Quest " .. qid)
+			local lvl = Compat and Compat.GetQuestLevel and Compat.GetQuestLevel(qid)
+			lvl = tonumber(lvl) or (stop.quest == qid and tonumber(stop.level)) or nil
+
+			if stop.kind == "turnin" then
+				tt:AddLine("Turn in: " .. quoted(title), qr, qg, qb)
+			elseif stop.kind == "pickup" then
+				local line = title
+				if lvl and lvl > 0 then line = string.format("%s (%d)", title, lvl) end
+				tt:AddLine(line, qr, qg, qb)
+			else
+				local line = title
+				if lvl and lvl > 0 then line = string.format("[%d] %s", lvl, title) end
+				tt:AddLine(line, qr, qg, qb)
+				for _, o in ipairs(Compat and Compat.GetQuestObjectives and Compat.GetQuestObjectives(qid) or {}) do
+					if type(o.text) == "string" and o.text ~= "" then
+						local r, g, b = dr, dg, db
+						if o.finished then r, g, b = sr, sg, sb end
+						tt:AddLine("  " .. o.text, r, g, b)
+					end
+				end
+			end
+		end
+	end
+end
+
 local function drawRoute()
 	local P = pins()
 	if not P then return end
@@ -165,10 +254,6 @@ local function drawRoute()
 		for i, stop in ipairs(stops) do
 			if limit > 0 and drawn >= limit then break end
 			if stop.map and stop.mx and stop.my then
-				local detail = stop.detail or stop.title or "?"
-				local tip = string.format("%d. %s", i, stop.title or "?")
-				if stop.level then tip = string.format("%d. [%s] %s", i, stop.level, stop.title or "?") end
-				if detail and detail ~= stop.title then tip = tip .. "\n" .. detail end
 				local _, verb, mapIcon = ns.Icons.ForStop(stop)
 				local tint = stopTint(stop)
 				local pin = {
@@ -182,7 +267,7 @@ local function drawRoute()
 					minimapSize = PIN_MINI * miniScale,
 					grow = 1.15 * scale,
 					color = tint,
-					tooltip = tip,
+					tooltip = questTooltip(stop, i),
 					priority = math.max(0, 200 - i),
 					glow = i == 1,
 					pulse = i == 1,

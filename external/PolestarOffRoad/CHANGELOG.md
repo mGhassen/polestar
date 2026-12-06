@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.7
+
+- Map pins show a quest tooltip (title, level, NPC, objectives / turn-in).
+- Guide steps lead with Accept / Turn in / Kill (and NPC) like Polestar’s own guides, instead of a bare goto.
+
 ## 0.3.6
 
 - Chat is quiet by default. Enable **Write to chat** under Off Road settings for status / slash / load lines.

@@ -1,7 +1,8 @@
 --[[
 	Integrate: Off Road for the zone you're in, as a blue card on the SAME
 	guide tab (never a second "Integrated" tab, never woven into steps).
-	Skips quests already on the live step or in While you're here.
+	Skips the live step only. Quests on the card are pulled out of
+	While you're here so they aren’t listed twice.
 ]]
 
 local ADDON, ns = ...
@@ -100,10 +101,10 @@ local function signature(guideId, live, keys, zone)
 		parts[#parts + 1] = tostring(S.Get("lowestQuestLevel"))
 		parts[#parts + 1] = tostring(S.Get("planAhead") or "nearby")
 	end
-	local quests, titles = ns.WindowShown()
+	-- Live step only — While you're here must not empty the Off Road card.
+	local liveQ = ns.LiveStepQuests and ns.LiveStepQuests() or {}
 	local sp = {}
-	for q in pairs(quests) do sp[#sp + 1] = "q" .. tostring(q) end
-	for t in pairs(titles) do sp[#sp + 1] = "t" .. t end
+	for q in pairs(liveQ) do sp[#sp + 1] = tostring(q) end
 	table.sort(sp)
 	parts[#parts + 1] = table.concat(sp, ",")
 	return table.concat(parts, "|")
@@ -144,6 +145,8 @@ local function publish(stops, msg, chat)
 			ns.GuidePanel.Clear()
 		end
 	end
+	-- Strip these quests out of While you're here (card owns them).
+	if ns.RefreshGuideWindow then ns.RefreshGuideWindow() end
 	if msg ~= nil then setStatus(msg, chat) end
 end
 
@@ -152,6 +155,7 @@ local function restore()
 	sideStops = {}
 	active, lastSig, status = nil, nil, nil
 	if ns.GuidePanel then ns.GuidePanel.Clear() end
+	if ns.RefreshGuideWindow then ns.RefreshGuideWindow() end
 end
 
 function Integ.Clear()
@@ -191,18 +195,20 @@ local function run()
 	end
 	rawStops = rawStops or {}
 
-	-- Drop anything already on the live step or in While you're here.
-	local filtered = ns.FilterWindowShown(rawStops)
+	-- Drop only what's on the live step. While-you're-here duplicates are
+	-- removed from While you're here instead (card keeps the stop).
+	local filtered = (ns.FilterLiveStep or ns.FilterWindowShown)(rawStops)
 	local zone = ns.Nodes and ns.Nodes.lastZone
 	local sig = signature(g.id, live, sideKey(filtered), zone)
 	if sig == lastSig then
 		if active and ns.GuidePanel and ns.GuidePanel.Refresh then ns.GuidePanel.Refresh() end
+		if ns.RefreshGuideWindow then ns.RefreshGuideWindow() end
 		return
 	end
 	lastSig = sig
 
 	if #filtered == 0 then
-		publish({}, "Off Road · no side quests in this zone (or they’re already on this step / While you’re here).", true)
+		publish({}, "Off Road · no side quests in this zone (or they’re already on this step).", true)
 		active = false
 		return
 	end
@@ -247,7 +253,8 @@ end
 
 if Polestar and Polestar.On then
 	Polestar.On("WHILE_HERE_CHANGED", function()
-		if enabled() then Integ.Request(true) end
+		-- Card content doesn’t depend on While you're here; just re-hide dupes.
+		if enabled() and ns.RefreshGuideWindow then ns.RefreshGuideWindow() end
 	end)
 	Polestar.On("STEP_CHANGED", function()
 		if enabled() then Integ.Request(false) end

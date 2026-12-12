@@ -17,6 +17,7 @@ local settleArmed
 local settleAgain
 local active
 local status
+local prepStops = {}
 
 local function enabled()
 	return ns.Settings and ns.Settings.Get("dungeonPrep") == true
@@ -28,6 +29,10 @@ end
 
 function DP.IsActive()
 	return active and true or false
+end
+
+function DP.Stops()
+	return prepStops
 end
 
 local function setStatus(msg, chat)
@@ -67,16 +72,15 @@ local function worldOf(pt)
 end
 
 local function windowBlock()
-	local quests, titles = {}, {}
-	if ns.WindowShown then quests, titles = ns.WindowShown() end
-	-- Also skip anything already on the side Off Road card.
+	-- Live step + Integrate card only (While you're here stays on the blue card).
+	local quests = ns.LiveStepQuests and ns.LiveStepQuests() or {}
 	if ns.Integrate and ns.Integrate.Stops then
 		for _, s in ipairs(ns.Integrate.Stops() or {}) do
-			for q in pairs(s.quests or {}) do quests[q] = true end
-			if s.quest then quests[s.quest] = true end
+			for q in pairs(s.quests or {}) do quests[tonumber(q) or q] = true end
+			if s.quest then quests[tonumber(s.quest) or s.quest] = true end
 		end
 	end
-	return quests, titles
+	return quests, {}
 end
 
 local function makeStop(kind, title, dungeonName, questId, pt, rank)
@@ -211,24 +215,27 @@ local function zoneLabel(zone)
 end
 
 local function publish(stops, msg, chat)
-	active = stops and #stops > 0
+	prepStops = stops or {}
+	active = #prepStops > 0
 	if ns.GuidePanel and ns.GuidePanel.SetCard then
 		if active then
 			ns.GuidePanel.SetCard("dungeon", {
 				title = "Off Road · Dungeon prep",
 				subtitle = (zoneLabel(playerZone()) and ("In " .. zoneLabel(playerZone())) or nil),
-				stops = stops,
+				stops = prepStops,
 			})
 		else
 			ns.GuidePanel.ClearCard("dungeon")
 		end
 	end
+	if ns.RefreshGuideWindow then ns.RefreshGuideWindow() end
 	if msg ~= nil then setStatus(msg, chat) end
 end
 
 local function restore()
-	active, lastSig, status = nil, nil, nil
+	prepStops, active, lastSig, status = {}, nil, nil, nil
 	if ns.GuidePanel and ns.GuidePanel.ClearCard then ns.GuidePanel.ClearCard("dungeon") end
+	if ns.RefreshGuideWindow then ns.RefreshGuideWindow() end
 end
 
 function DP.Clear()

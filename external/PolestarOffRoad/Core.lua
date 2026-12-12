@@ -25,136 +25,169 @@ function ns.After(seconds, fn)
 	end
 end
 
-local function addTitle(titles, s)
-	if type(s) ~= "string" or s == "" then return end
-	-- Strip colour codes / counts ("Hand of Dagun  0/1").
-	s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-	s = s:gsub("%s+%d+%s*/%s*%d+%s*$", ""):gsub("^%s+", ""):gsub("%s+$", "")
-	if s == "" then return end
-	titles[s:lower()] = true
+--------------------------------------------------------------------------------
+-- Dedupe model (Integrate):
+--   • Off Road blue card: skip only what's on the LIVE STEP (not While you're here)
+--   • While you're here: hide lines whose quest is already on the Off Road card
+-- So the card owns side quests; While you're here doesn't repeat them.
+--------------------------------------------------------------------------------
+
+local function addQuest(set, q)
+	q = tonumber(q)
+	if q then set[q] = true end
 end
 
-local function addName(titles, s)
-	addTitle(titles, s)
-	-- "Collect Hand of Dagun" / "Hand in X to Y" → keep the named bit.
-	if type(s) ~= "string" then return end
-	local plain = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-	local m = plain:match("^[Cc]ollect%s+(.+)$")
-		or plain:match("^[Kk]ill%s+(.+)$")
-		or plain:match("^Accept%s+[“\"']?(.-)[”\"']?$")
-		or plain:match("^[Hh]and in%s+[“\"']?(.-)[”\"']?")
-	if m then
-		m = m:gsub("%s+%d+%s*/%s*%d+.*$", ""):gsub(",%s*%d+%s+more%s*$", "")
-		addTitle(titles, m)
-	end
-end
-
--- Quests + names the live guide window already lists (live step +
--- While you're here). Off Road cards must not repeat these.
-function ns.WindowShown()
-	local quests, titles, spots = {}, {}, {}
+-- Quests on the live step only.
+function ns.LiveStepQuests()
+	local set = {}
 	local E = Polestar and Polestar.Engine
-	if not E then return quests, titles, spots end
-
-	local function takeGoal(g)
-		if not g then return end
-		local q = tonumber(g.quest)
-		if q then quests[q] = true end
-		addName(titles, g.subject)
-		addName(titles, g.hereTitle)
-		addName(titles, g.hereText)
-		addName(titles, g.text)
-		addName(titles, g.itemName)
-		addName(titles, g.target)
-		addName(titles, g.npcName)
-		addName(titles, g.objName)
-		if g.progress and type(g.progress.label) == "string" then
-			addName(titles, g.progress.label)
-		end
-		if g.map and g.x and g.y then
-			spots[#spots + 1] = { map = g.map, x = g.x, y = g.y, f = g.f }
-		end
-	end
-
+	if not E then return set end
 	local live = E.GetLiveStep and E.GetLiveStep()
 	local guide = E.GetGuide and E.GetGuide()
 	local step = guide and live and guide.steps and guide.steps[live]
 	if step then
-		for _, g in ipairs(step.goals or {}) do takeGoal(g) end
+		for _, g in ipairs(step.goals or {}) do addQuest(set, g.quest) end
 	end
 	local view = live and E.GetStepView and E.GetStepView(live)
 	if view and view.goals then
-		for _, g in ipairs(view.goals) do takeGoal(g) end
+		for _, g in ipairs(view.goals) do addQuest(set, g.quest) end
 	end
-	for _, v in ipairs(E.GetWhileHereList and E.GetWhileHereList() or {}) do
-		takeGoal(v)
-	end
-	return quests, titles, spots
+	return set
 end
 
-local function titleHit(titles, s)
-	if type(s) ~= "string" or s == "" or not titles then return false end
-	local low = s:lower():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-	if titles[low] then return true end
-	for t in pairs(titles) do
-		if #t >= 5 and (low:find(t, 1, true) or t:find(low, 1, true)) then
-			return true
+local function addName(set, s)
+	if type(s) ~= "string" or s == "" then return end
+	s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+	s = s:gsub("%s+%d+%s*/%s*%d+.*$", ""):gsub("^%s+", ""):gsub("%s+$", "")
+	if #s < 5 then return end
+	set[s:lower()] = true
+	local m = s:match("^[Cc]ollect%s+(.+)$") or s:match("^[Kk]ill%s+(.+)$")
+	if m then set[m:lower()] = true end
+end
+
+local function takeStops(quests, names, stops)
+	for _, s in ipairs(stops or {}) do
+		addQuest(quests, s.quest)
+		for q in pairs(s.quests or {}) do addQuest(quests, q) end
+		addName(names, s.title)
+		addName(names, s.detail)
+		for _, g in ipairs(s.goals or {}) do
+			addQuest(quests, g.quest)
+			addName(names, g.itemName or g.target or g.npcName or g.objName or g.subject or g.text)
+		end
+	end
+end
+
+-- Quests + names on Off Road / Dungeon prep cards (and the Off Road guide route
+-- while Integrate is on — so While you're here doesn’t keep an “Off Road” line).
+function ns.CardQuestSet()
+	local quests, names = {}, {}
+	if ns.Integrate and ns.Integrate.Stops then takeStops(quests, names, ns.Integrate.Stops()) end
+	if ns.DungeonPrep and ns.DungeonPrep.Stops then takeStops(quests, names, ns.DungeonPrep.Stops()) end
+	if ns.GuidePanel and ns.GuidePanel.AllStops then takeStops(quests, names, ns.GuidePanel.AllStops()) end
+	if ns.Settings and ns.Settings.Get("integrateSideQuests") and ns.Route and ns.Route.Stops then
+		takeStops(quests, names, ns.Route.Stops())
+	end
+	return quests, names
+end
+
+local function whileHereBlocked(v, quests, names)
+	if not v then return false end
+	local q = tonumber(v.quest)
+	if q and quests[q] then return true end
+	for _, field in ipairs({ v.subject, v.hereTitle, v.hereText, v.text, v.itemName, v.target, v.npcName, v.objName }) do
+		if type(field) == "string" then
+			local low = field:lower():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+			if names[low] then return true end
+			for n in pairs(names) do
+				if #n >= 5 and low:find(n, 1, true) then return true end
+			end
 		end
 	end
 	return false
 end
 
-local function nearSpot(stop, spots)
-	if not (stop and stop.map and stop.mx and stop.my and spots) then return false end
-	for _, p in ipairs(spots) do
-		if p.map == stop.map then
-			local dx, dy = (p.x or 0) - stop.mx, (p.y or 0) - stop.my
-			-- Map % coords: ~3% ≈ same camp / objective.
-			if (dx * dx + dy * dy) <= 9 then return true end
-		end
-	end
-	return false
-end
-
-local function stopNames(stop)
-	local out = { stop.title, stop.detail }
-	for _, g in ipairs(stop.goals or {}) do
-		out[#out + 1] = g.itemName or g.target or g.npcName or g.objName or g.subject or g.text
-	end
-	return out
-end
-
--- True when a stop is already on the live step / While you're here.
-function ns.StopIsWindowShown(stop, quests, titles, spots)
+function ns.StopOnLiveStep(stop, liveQuests)
 	if not stop then return false end
-	if not quests or not titles then
-		local q, t, s = ns.WindowShown()
-		quests, titles, spots = quests or q, titles or t, spots or s
-	end
+	liveQuests = liveQuests or ns.LiveStepQuests()
 	local qid = tonumber(stop.quest)
-	if qid and quests[qid] then return true end
+	if qid and liveQuests[qid] then return true end
 	for q in pairs(stop.quests or {}) do
-		if quests[tonumber(q) or q] then return true end
+		if liveQuests[tonumber(q) or q] then return true end
 	end
 	for _, g in ipairs(stop.goals or {}) do
 		local gq = tonumber(g.quest)
-		if gq and quests[gq] then return true end
+		if gq and liveQuests[gq] then return true end
 	end
-	for _, name in ipairs(stopNames(stop)) do
-		if titleHit(titles, name) then return true end
-	end
-	if nearSpot(stop, spots) then return true end
 	return false
 end
 
-function ns.FilterWindowShown(stops)
-	local quests, titles, spots = ns.WindowShown()
+-- Drop stops that are already the live step (keep While-you're-here quests on the card).
+function ns.FilterLiveStep(stops)
+	local live = ns.LiveStepQuests()
 	local out = {}
 	for _, s in ipairs(stops or {}) do
-		if not ns.StopIsWindowShown(s, quests, titles, spots) then
+		if not ns.StopOnLiveStep(s, live) then
 			out[#out + 1] = s
 		end
 	end
 	return out
 end
 
+-- Back-compat aliases used by older GuidePanel / DungeonPrep paths.
+ns.WindowShown = function()
+	return ns.LiveStepQuests(), {}, {}
+end
+ns.StopIsWindowShown = function(stop, quests)
+	return ns.StopOnLiveStep(stop, quests or ns.LiveStepQuests())
+end
+ns.FilterWindowShown = ns.FilterLiveStep
+
+--------------------------------------------------------------------------------
+-- While you're here: hide quests the Off Road card already lists.
+--------------------------------------------------------------------------------
+
+function ns.InstallWhileHereFilter()
+	local E = Polestar and Polestar.Engine
+	if not (E and type(E.GetWhileHereList) == "function") then return end
+	-- Re-bind if Engine replaced the function after our first hook.
+	if E.GetWhileHereList._orFilter then return end
+	local orig = E.GetWhileHereList
+	local function filtered(...)
+		local list = orig(...)
+		local quests, names = ns.CardQuestSet()
+		if not next(quests) and not next(names) then return list end
+		local out = {}
+		for _, v in ipairs(list or {}) do
+			if not whileHereBlocked(v, quests, names) then
+				out[#out + 1] = v
+			end
+		end
+		return out
+	end
+	filtered._orFilter = true
+	E.GetWhileHereList = filtered
+end
+
+function ns.RefreshGuideWindow()
+	ns.InstallWhileHereFilter()
+	ns.After(0, function()
+		ns.InstallWhileHereFilter()
+		local G = Polestar and Polestar.UI and Polestar.UI.GuideFrame
+		local E = Polestar and Polestar.Engine
+		if G and G.FillHere and E then pcall(G.FillHere, E) end
+		if G and G.Layout then pcall(G.Layout) end
+	end)
+end
+
+ns.After(0, ns.InstallWhileHereFilter)
+ns.After(0.5, ns.InstallWhileHereFilter)
+ns.After(2, ns.InstallWhileHereFilter)
+if Polestar and Polestar.On then
+	Polestar.On("GUIDE_CHANGED", function()
+		ns.After(0, ns.InstallWhileHereFilter)
+	end)
+	Polestar.On("WHILE_HERE_CHANGED", function()
+		ns.InstallWhileHereFilter()
+	end)
+end

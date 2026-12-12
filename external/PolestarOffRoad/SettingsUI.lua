@@ -156,7 +156,7 @@ function SUI.Build(parent, shell)
 
 	head("Active guide")
 	toggle("integrateSideQuests", "Integrate side quests",
-		"On your leveling guide tab: a blue Off Road card for side quests in this zone (whole region plan, not While-you're-here range). Never a second Integrated tab. Skips anything already on the live step or in While you're here.")
+		"Blue Off Road · Zone card on your leveling guide tab for side quests in this region. Skips the live step only; those quests are pulled out of While you're here so they aren’t listed twice.")
 	toggle("dungeonPrep", "Dungeon prep",
 		"Violet Off Road · Dungeon prep card: dungeon quests to accept, hand in, or start a series in this zone once you’re the right level. Uses Polestar’s dungeon pickup/hand-in data.")
 	-- Polestar’s own Other-tab tip (guideWindow.otherTabNear) — exposed here so

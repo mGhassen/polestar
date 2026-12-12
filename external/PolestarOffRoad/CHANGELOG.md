@@ -6,8 +6,10 @@
 - Guide cards stack (side quests + dungeon prep).
 - Off Road region card: blue **Off Road · Zone** on the leveling tab (anchored under While you're here so fitGoals can’t clip it).
 - Own blue/violet wash (not the While-you're-here accent).
-- Integrate skips anything already on the live step or in **While you're here** (quest id + name).
-- Settings: **Other tab tip** toggles Polestar’s nearby-other-tab card (including Off Road).
+- Integrate: blue card keeps zone side quests; skips only the **live step**. Matching quests are removed from **While you're here** so they aren’t duplicated there.
+- Shift-click / middle-click an Off Road row opens that quest’s **details** in the quest log.
+- Settings: **Other tab tip** toggles Polestar’s nearby-other-tab card.
+
 - **What's new** popup: once per account after update; reopen from Off Road → Settings or `/or whatsnew`.
 
 ## 0.3.9

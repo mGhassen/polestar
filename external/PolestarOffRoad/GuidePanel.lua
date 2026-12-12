@@ -56,12 +56,12 @@ local function visibleStops(id)
 	local data = cards[id]
 	local stops = data and data.stops or nil
 	if not stops or #stops == 0 then return nil end
-	if not ns.StopIsWindowShown then return stops end
-	local quests, titles, spots = {}, {}, {}
-	if ns.WindowShown then quests, titles, spots = ns.WindowShown() end
+	-- Only hide stops that are the live step — never strip for While you're here.
+	if not ns.StopOnLiveStep then return stops end
+	local live = ns.LiveStepQuests and ns.LiveStepQuests() or {}
 	local kept = {}
 	for _, s in ipairs(stops) do
-		if not ns.StopIsWindowShown(s, quests, titles, spots) then
+		if not ns.StopOnLiveStep(s, live) then
 			kept[#kept + 1] = s
 		end
 	end
@@ -123,6 +123,47 @@ local function aimStop(stop)
 	local name = stop.title or "Off Road"
 	local t = Nav.SetTarget(stop.map, stop.mx, stop.my, name, stop.f)
 	if t and Nav.StartTrip then Nav.StartTrip(t, name, "Off Road") end
+end
+
+local function questIdOf(stop)
+	if not stop then return nil end
+	local q = tonumber(stop.quest)
+	if q then return q end
+	for id in pairs(stop.quests or {}) do
+		q = tonumber(id)
+		if q then return q end
+	end
+	return nil
+end
+
+-- Open the quest log WITH details on this quest. Polestar.ShowInQuestLog only
+-- selects + opens the map (avoids taint); Forever still needs the details pane.
+local function openQuestDetails(questID)
+	questID = tonumber(questID)
+	if not questID then return end
+	-- Full opener when the client has it (user click from our button).
+	if type(QuestMapFrame_OpenToQuestDetails) == "function" then
+		local ok = pcall(QuestMapFrame_OpenToQuestDetails, questID)
+		if ok then return end
+	end
+	local show = Polestar and Polestar.ShowInQuestLog
+	if show then show(questID) end
+	ns.After(0, function()
+		if C_QuestLog and C_QuestLog.SetSelectedQuest then
+			pcall(C_QuestLog.SetSelectedQuest, questID)
+		end
+		if type(QuestMapFrame_ShowQuestDetails) == "function" then
+			pcall(QuestMapFrame_ShowQuestDetails, questID)
+			return
+		end
+		-- Classic-style log.
+		local idx = GetQuestLogIndexByID and GetQuestLogIndexByID(questID)
+		if idx and QuestLog_SetSelection then
+			pcall(QuestLog_SetSelection, idx)
+			if QuestLog_UpdateQuestDetails then pcall(QuestLog_UpdateQuestDetails) end
+			if QuestLogFrame and ShowUIPanel then pcall(ShowUIPanel, QuestLogFrame) end
+		end
+	end)
 end
 
 local function dismissStop(cardId, stop)
@@ -244,18 +285,11 @@ local function row(c, i)
 			dismissStop(c.id, r.stop)
 			return
 		end
-		local q = tonumber(r.stop.quest)
-		if not q then
-			for id in pairs(r.stop.quests or {}) do
-				q = tonumber(id)
-				if q then break end
-			end
-		end
-		-- Shift / middle: open the game quest log on this quest.
+		local q = questIdOf(r.stop)
+		-- Shift / middle: open quest log details for this quest.
 		local shift = IsShiftKeyDown and IsShiftKeyDown()
 		if q and (button == "MiddleButton" or (button == "LeftButton" and shift)) then
-			local show = Polestar and Polestar.ShowInQuestLog
-			if show then show(q) end
+			openQuestDetails(q)
 			return
 		end
 		aimStop(r.stop)
@@ -487,6 +521,17 @@ end
 
 function GP.Clear()
 	GP.ClearCard("side")
+end
+
+function GP.AllStops()
+	local out = {}
+	for _, id in ipairs(ORDER) do
+		local c = cards[id]
+		for _, s in ipairs(c and c.stops or {}) do
+			out[#out + 1] = s
+		end
+	end
+	return out
 end
 
 function GP.Refresh()

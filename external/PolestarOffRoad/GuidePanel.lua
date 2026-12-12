@@ -362,13 +362,8 @@ local function paintAimMark(r, on)
 		r.Mark:SetTexture("Interface\\Buttons\\WHITE8X8")
 	end
 	if on then
-		local Theme = theme()
-		if Theme and Theme.Color then
-			local ar, ag, ab = Theme.Color("accent")
-			r.Mark:SetVertexColor(ar or 1, ag or 0.82, ab or 0.2, 1)
-		else
-			r.Mark:SetVertexColor(1, 0.82, 0.2, 1)
-		end
+		local W = widgets()
+		if W and W.Color then pcall(W.Color, r.Mark, "accent") end
 		r.Mark:Show()
 	else
 		r.Mark:Hide()

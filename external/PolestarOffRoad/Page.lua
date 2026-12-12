@@ -1,5 +1,5 @@
 --[[
-	Hub section "Off Road": sidebar pages Route + Settings.
+	Hub section "Off Road": sidebar pages About + Route + Settings.
 ]]
 
 local ADDON, ns = ...
@@ -21,7 +21,8 @@ local btnStart, btnStop, btnReplan
 local zoneRow
 local rows = {}
 local sectionRegistered
-local tab = "route" -- "route" | "settings"
+local tab = "about" -- "about" | "route" | "settings"
+local TABS = { about = true, route = true, settings = true }
 
 local function hexOf(kind)
 	if Theme and Theme.Hex then return Theme.Hex(kind) end
@@ -538,33 +539,46 @@ function Page.Build(parent, shell)
 		})
 	end
 
+	if ns.About and ns.About.Build then ns.About.Build(root, shell) end
 	ns.SettingsUI.Build(root, shell)
 	return root
 end
 
+local function hidePanes()
+	if routePane then routePane:Hide() end
+	if ns.About and ns.About.Hide then ns.About.Hide() end
+	if ns.SettingsUI and ns.SettingsUI.Hide then ns.SettingsUI.Hide() end
+end
+
 function Page.Render()
 	if not root or not W then return end
+	hidePanes()
+	if tab == "about" then
+		if ns.About then
+			ns.About.Show()
+			ns.About.Render()
+		end
+		return
+	end
 	if tab == "settings" then
-		if routePane then routePane:Hide() end
 		ns.SettingsUI.Show()
 		ns.SettingsUI.Render()
 		return
 	end
-	ns.SettingsUI.Hide()
 	if routePane then routePane:Show() end
 	renderRoute()
 end
 
 function Page.Nav()
 	return {
-		{ key = "route", label = "Route", icon = "icon-explore" },
+		{ key = "about", label = "About", icon = "icon-explore" },
+		{ key = "route", label = "Route", icon = "icon-goto" },
 		{ key = "settings", label = "Settings", icon = "sliders" },
 	}, tab
 end
 
-
 function Page.SetTab(key)
-	if key ~= "route" and key ~= "settings" then return end
+	if not TABS[key] then return end
 	tab = key
 	local P = UI and UI.Picker
 	if P and P.Render and root and root:IsVisible() then
@@ -617,7 +631,10 @@ function Page.RefreshSettings()
 end
 
 function Page.Show(which)
-	if which == "settings" then tab = "settings" else tab = "route" end
+	if TABS[which] then tab = which
+	elseif which == "settings" then tab = "settings"
+	elseif which == "about" then tab = "about"
+	else tab = "route" end
 	local P = UI and UI.Picker
 	if P and P.ShowSection then P.ShowSection(KEY) end
 	if UI and UI.ShowPicker then UI.ShowPicker() end

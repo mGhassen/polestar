@@ -56,7 +56,7 @@ local function visibleStops(id)
 	local data = cards[id]
 	local stops = data and data.stops or nil
 	if not stops or #stops == 0 then return nil end
-	-- Hide stops already on the live step or in While you're here.
+	-- Hide stops already on the live step (don't repeat that step's text).
 	local block = ns.WindowShownQuests and ns.WindowShownQuests()
 		or (ns.LiveStepQuests and ns.LiveStepQuests()) or {}
 	if not ns.StopOnLiveStep then return stops end
@@ -122,9 +122,42 @@ local function quoted(title)
 	return '"' .. title .. '"'
 end
 
-local function questTitleColored(stop)
-	local title = stop and stop.title or "Quest"
-	return paint("quest", quoted(title) or title)
+-- Resolve giver / turn-in NPC (Polestar Engine: Names.Npc(npc) or npcName).
+local function npcOf(stop, g)
+	local N = Polestar and Polestar.Names
+	g = g or (stop and stop.goals and stop.goals[1])
+	local who
+	if g then
+		who = (N and g.npc and N.Npc and N.Npc(g.npc))
+			or g.npcName
+			or (N and g.object and N.Object and N.Object(g.object))
+			or g.objName
+			or g.target
+	end
+	if (not who or who == "") and stop then
+		-- Route.GoalDetail puts the NPC on stop.detail for accept/turnin.
+		local d = stop.detail
+		local placeholders = { ["Pick up"] = true, ["Hand in"] = true, ["Accept"] = true, ["Turn in"] = true }
+		if type(d) == "string" and d ~= "" and d ~= stop.title and not stop.dungeon and not placeholders[d] then
+			who = d
+		end
+	end
+	if type(who) == "string" and who ~= "" then return who end
+	return nil
+end
+
+local function questTitleOf(stop, g)
+	if g and type(g.title) == "string" and g.title ~= "" then return g.title end
+	if stop and type(stop.title) == "string" and stop.title ~= "" then return stop.title end
+	local q = (g and g.quest) or (stop and stop.quest)
+	if q then
+		local Compat = Polestar and Polestar.Compat
+		local N = Polestar and Polestar.Names
+		return (Compat and Compat.GetQuestTitle and Compat.GetQuestTitle(q))
+			or (N and N.Quest and N.Quest(q))
+			or ("#" .. tostring(q))
+	end
+	return "Quest"
 end
 
 -- Objective count "0/1" for a collect/kill goal, when the quest is in the log.
@@ -151,127 +184,119 @@ local function goalProgress(g)
 	return "|c" .. h .. string.format("%d/%d", o.numFulfilled or 0, o.numRequired) .. "|r"
 end
 
--- One task line for a guide goal (Polestar verb + coloured subject).
-local function taskFromGoal(g)
-	if type(g) ~= "table" then return nil end
+-- Polestar Engine wording: main = Accept/Turn in "Quest"; detail = from/at NPC.
+-- -> main, detail (detail is the NPC line — first info under the verb).
+local function linesFromGoal(stop, g)
+	if type(g) ~= "table" then return nil, nil end
 	local t = g.t
-	local who = g.npcName or g.objName
+	local title = questTitleOf(stop, g)
+	local who = npcOf(stop, g)
 	local item = g.itemName
 	local target = g.target
+
 	if t == "accept" then
-		return who and ("Accept from " .. paint("npc", who)) or "Accept"
+		return "Accept " .. paint("quest", quoted(title) or title),
+			who and ("from " .. paint("npc", who)) or nil
 	end
 	if t == "turnin" then
-		return who and ("Turn in at " .. paint("npc", who)) or "Turn in"
+		local verb = g.direct and "Hand in " or "Turn in "
+		return verb .. paint("quest", quoted(title) or title),
+			who and ("at " .. paint("npc", who)) or nil
 	end
 	if t == "talk" then
-		return "Talk to " .. paint("npc", who or target or "NPC")
+		return "Talk to " .. paint("npc", who or target or "NPC"), nil
 	end
 	if t == "collect" then
 		local line = "Collect " .. (item and paint("item", item) or target and paint("item", target) or "item")
 		local prog = goalProgress(g)
-		return prog and (line .. "  " .. prog) or line
+		return prog and (line .. "  " .. prog) or line, nil
 	end
 	if t == "kill" then
 		local name = target or who or "enemy"
 		local line = (g.tame and "Tame " or "Kill ") .. paint("npc", name)
 		local prog = goalProgress(g)
-		return prog and (line .. "  " .. prog) or line
+		return prog and (line .. "  " .. prog) or line, nil
 	end
 	if t == "interact" then
-		return "Click " .. paint("object", g.objName or target or "object")
+		return "Click " .. paint("object", g.objName or target or "object"), nil
 	end
 	if t == "use" then
-		return "Use " .. paint("item", item or "item")
+		return "Use " .. paint("item", item or "item"), nil
 	end
 	if t == "complete" then
-		return "Complete"
+		return "Complete " .. paint("quest", quoted(title) or title), nil
 	end
-	if type(g.text) == "string" and g.text ~= "" then return g.text end
-	return nil
+	if type(g.text) == "string" and g.text ~= "" then return g.text, who and paint("npc", who) or nil end
+	return nil, nil
 end
 
--- Verb line when the stop has no structured goals (dungeon prep, etc.).
-local function taskFromKind(stop)
+local function linesFromKind(stop)
 	local kind = stop.kind
-	local detail = stop.detail
-	-- Side-quest detail is usually the NPC; dungeon detail is the dungeon name.
-	local npcish = detail and not stop.dungeon and detail ~= stop.title
+	local title = questTitleOf(stop)
+	local who = npcOf(stop)
 	if kind == "turnin" then
-		return npcish and ("Turn in at " .. paint("npc", detail)) or "Turn in"
+		return "Turn in " .. paint("quest", quoted(title) or title),
+			who and ("at " .. paint("npc", who)) or nil
 	end
 	if kind == "pickup" or kind == "accept" then
-		return npcish and ("Accept from " .. paint("npc", detail)) or "Accept"
+		return "Accept " .. paint("quest", quoted(title) or title),
+			who and ("from " .. paint("npc", who)) or nil
 	end
 	if kind == "series" then
-		return npcish and ("Start from " .. paint("npc", detail)) or "Start series"
+		return "Start " .. paint("quest", quoted(title) or title),
+			who and ("from " .. paint("npc", who)) or nil
 	end
-	local g = stop.goals and stop.goals[1]
-	if g then return taskFromGoal(g) end
 	if stop.goalType == "collect" or stop.goalType == "kill" or stop.goalType == "talk"
 		or stop.goalType == "interact" or stop.goalType == "use" then
-		return taskFromGoal({
+		return linesFromGoal(stop, {
 			t = stop.goalType,
-			npcName = npcish and detail or nil,
-			itemName = stop.goalType == "collect" and detail or nil,
-			target = detail,
+			npcName = who,
+			itemName = stop.goalType == "collect" and stop.detail or nil,
+			target = stop.detail,
 			quest = stop.quest,
+			title = stop.title,
 		})
 	end
-	return nil
+	return paint("quest", quoted(title) or title), who and paint("npc", who) or nil
 end
 
-local function taskText(stop)
-	local lines = {}
+-- -> main, detail (NPC / from-at line), note (dungeon / extra — never the NPC)
+local function rowCopy(stop)
+	local mains, details = {}, {}
 	local goals = stop.goals
 	if goals and #goals > 0 then
 		for _, g in ipairs(goals) do
 			if g and g.t and g.t ~= "goto" and g.t ~= "note" then
-				local line = taskFromGoal(g)
-				if line then lines[#lines + 1] = line end
+				local main, detail = linesFromGoal(stop, g)
+				if main then mains[#mains + 1] = main end
+				if detail then details[#details + 1] = detail end
 			end
 		end
 	end
-	if #lines == 0 then
-		local line = taskFromKind(stop)
-		if line then lines[1] = line end
+	if #mains == 0 then
+		local main, detail = linesFromKind(stop)
+		if main then mains[1] = main end
+		if detail then details[1] = detail end
 	end
-	return #lines > 0 and table.concat(lines, "\n") or nil
-end
 
--- Extra explanation under the task (dungeon name, note) — not the NPC already shown.
-local function noteText(stop)
-	local parts = {}
+	local noteParts = {}
 	if type(stop.note) == "string" and stop.note ~= "" then
-		parts[#parts + 1] = stop.note
+		noteParts[#noteParts + 1] = stop.note
 	end
 	if stop.dungeon and stop.dungeon ~= "" then
-		parts[#parts + 1] = stop.dungeon
-	elseif stop.kind == "pickup" or stop.kind == "accept" or stop.kind == "series" or stop.kind == "turnin" then
-		-- detail already used as NPC in the task line for side quests.
-	elseif type(stop.detail) == "string" and stop.detail ~= "" and stop.detail ~= stop.title then
-		local usedAsNpc = false
-		for _, g in ipairs(stop.goals or {}) do
-			if g.npcName == stop.detail or g.objName == stop.detail or g.target == stop.detail
-				or g.itemName == stop.detail then
-				usedAsNpc = true
-				break
-			end
-		end
-		if not usedAsNpc then parts[#parts + 1] = stop.detail end
+		noteParts[#noteParts + 1] = stop.dungeon
 	end
-	return #parts > 0 and table.concat(parts, " · ") or nil
+
+	return #mains > 0 and table.concat(mains, "\n") or nil,
+		#details > 0 and table.concat(details, "\n") or nil,
+		#noteParts > 0 and table.concat(noteParts, " · ") or nil
 end
 
--- Plain tooltip summary (no colour codes).
 local function rowPlain(stop)
-	local title = stop.title or "Quest"
-	local task = taskText(stop)
-	if task then
-		task = task:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-		return title .. " — " .. task:gsub("\n", " · ")
-	end
-	return title
+	local main, detail = rowCopy(stop)
+	local s = (main or stop.title or "Quest")
+	if detail then s = s .. " — " .. detail end
+	return (s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")):gsub("\n", " · ")
 end
 
 local function switchToOffRoad()
@@ -566,8 +591,13 @@ local function measureCard(c, width)
 		local r = row(c, n)
 		r.stop = stop
 		r:Show()
-		local tex = ns.Icons and select(1, ns.Icons.ForStop(stop))
+		local tex, verb, _, color = ns.Icons and ns.Icons.ForStop(stop)
 		if tex then r.Icon:SetTexture(tex) end
+		-- Same tint as map pins / Polestar ! ? glyphs (not muted textDim).
+		local W = widgets()
+		if W and W.Color then
+			W.Color(r.Icon, color or (ns.Icons and ns.Icons.Color and ns.Icons.Color(verb)) or "quest")
+		end
 
 		-- First row: XP (left, muted) · distance (right, muted) · close
 		local xpText = fmtXp(questXpNow(stop))
@@ -581,11 +611,11 @@ local function measureCard(c, width)
 		end
 		r.Dist:SetText(distText)
 
-		r.Quest:SetText(questTitleColored(stop))
-		local task = taskText(stop)
-		local note = noteText(stop)
-		if task then
-			r.Task:SetText(task)
+		-- Polestar shape: Accept/Turn in "Quest" · from/at NPC (first detail) · note
+		local main, detail, note = rowCopy(stop)
+		r.Quest:SetText(main or paint("quest", quoted(stop.title) or stop.title or "Quest"))
+		if detail then
+			r.Task:SetText(detail)
 			r.Task:Show()
 		else
 			r.Task:SetText("")
@@ -609,7 +639,6 @@ local function measureCard(c, width)
 		r.Xp:ClearAllPoints()
 		r.Xp:SetPoint("LEFT", r, "TOPLEFT", TEXT_X, -10)
 
-		-- Quest / task get the full width under the meta row (no dist stealing space).
 		local textW = math.max(40, width - TEXT_X - (PAD - 4))
 		local metaH = 12
 		local y = 4 + metaH + 2
@@ -620,7 +649,8 @@ local function measureCard(c, width)
 		local qh = math.max(14, r.Quest:GetStringHeight() or 14)
 		y = y + qh
 
-		if task then
+		-- NPC line directly under the verb (Polestar GoalDetail), not at the bottom.
+		if detail then
 			r.Task:ClearAllPoints()
 			r.Task:SetPoint("TOPLEFT", r, "TOPLEFT", TEXT_X, -y - 2)
 			r.Task:SetWidth(textW)

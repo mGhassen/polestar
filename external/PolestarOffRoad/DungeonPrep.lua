@@ -72,7 +72,7 @@ local function worldOf(pt)
 end
 
 local function windowBlock()
-	-- Live step + While you're here + Integrate side card.
+	-- Live step + Integrate side card (While you're here stays).
 	local quests = ns.WindowShownQuests and ns.WindowShownQuests()
 		or (ns.LiveStepQuests and ns.LiveStepQuests()) or {}
 	if ns.Integrate and ns.Integrate.Stops then
@@ -87,16 +87,29 @@ end
 local function makeStop(kind, title, dungeonName, questId, pt, rank)
 	local w = worldOf(pt)
 	if not w then return nil end
+	local who = pt and (pt.name or pt.npcName)
+	local goals
+	if who or questId then
+		local t = (kind == "turnin" and "turnin") or "accept"
+		goals = { {
+			t = t,
+			quest = questId,
+			title = title,
+			npcName = who,
+			npc = pt and pt.id,
+		} }
+	end
 	return {
 		kind = kind,
 		title = title or ("#" .. tostring(questId)),
-		detail = dungeonName,
+		detail = who or dungeonName,
 		quest = questId,
 		quests = questId and { [questId] = true } or {},
 		map = w.map, mx = w.mx, my = w.my, f = w.f,
 		x = w.x, y = w.y, c = w.c,
 		rank = rank or 50,
 		dungeon = dungeonName,
+		goals = goals,
 	}
 end
 

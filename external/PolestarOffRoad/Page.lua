@@ -40,9 +40,12 @@ local function zoneName()
 	return "Map " .. tostring(mapID)
 end
 
+-- Full main column (details pane is hidden on custom sections). Do NOT use
+-- hub.BodyWidth — that stays at the Guides mid-pane width.
 local function mainWidth()
-	if hub and hub.BodyWidth then return hub.BodyWidth end
-	return 640
+	local w = hub and (hub:GetWidth() - (hub.psRail or 0) - (hub.psSidebar or 240) - 2) or 0
+	if w <= 0 then w = 878 end
+	return w
 end
 
 local ICON = 18

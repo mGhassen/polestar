@@ -21,6 +21,20 @@ local MAP_ICON = {
 	complete = "map:explore",
 }
 
+-- Theme palette token for a verb glyph (! / ? gold, kill red, …) — same as map pins.
+local COLOR = {
+	accept = "quest",
+	pickup = "quest",
+	series = "quest",
+	turnin = "quest",
+	kill = "danger",
+	collect = "item",
+	interact = "place",
+	talk = "npc",
+	use = "item",
+	complete = "place",
+}
+
 -- List / UI texture (Theme verb glyph).
 function Icons.Texture(verb)
 	verb = verb or "note"
@@ -38,7 +52,13 @@ function Icons.MapIcon(verb)
 	return MAP_ICON[verb] or "map:target"
 end
 
+function Icons.Color(verb)
+	verb = verb or "note"
+	if verb == "pickup" or verb == "series" then verb = "accept" end
+	return COLOR[verb] or "quest"
+end
+
 function Icons.ForStop(stop)
 	local verb = ns.Route and ns.Route.GoalVerb and ns.Route.GoalVerb(stop) or "note"
-	return Icons.Texture(verb), verb, Icons.MapIcon(verb)
+	return Icons.Texture(verb), verb, Icons.MapIcon(verb), Icons.Color(verb)
 end

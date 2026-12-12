@@ -1,7 +1,7 @@
 --[[
 	Integrate: Off Road for the zone you're in, as a blue card on the SAME
 	guide tab (never a second "Integrated" tab, never woven into steps).
-	Skips anything already on the live step or in While you're here.
+	Skips anything already on the live step (card text only). While you're here is not touched.
 ]]
 
 local ADDON, ns = ...
@@ -63,7 +63,7 @@ end
 -- Whole-zone side plan. Not while-here radius.
 --   • Work / pickups: only quests the leveling guide never touches
 --   • Ready turn-ins: always candidates (even if the guide has them later) —
---     FilterWindowShown drops ones already on the live step / While you're here
+--     FilterWindowShown drops ones already on the live step
 local function planSideStops(guideQuests, yield)
 	local nodes, start, _, _, err = ns.Nodes.Build(yield or function() end)
 	if err then return nil, nil, err end
@@ -107,7 +107,7 @@ local function signature(guideId, live, keys, zone)
 		parts[#parts + 1] = tostring(S.Get("lowestQuestLevel"))
 		parts[#parts + 1] = tostring(S.Get("planAhead") or "nearby")
 	end
-	-- Live step + While you're here — card must not repeat either.
+	-- Live step only — do not strip While you're here.
 	local block = ns.WindowShownQuests and ns.WindowShownQuests() or (ns.LiveStepQuests and ns.LiveStepQuests()) or {}
 	local sp = {}
 	for q in pairs(block) do sp[#sp + 1] = tostring(q) end

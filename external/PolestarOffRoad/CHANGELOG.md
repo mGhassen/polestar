@@ -2,9 +2,10 @@
 
 ## 0.4.0
 
+- Settings UI rework: section cards with short blurbs, two-column compact rows (not one setting per full-width line), clearer labels/tooltips. Layout uses the full main column (was stuck at Guides mid-pane width).
 - Off Road card rows: first line is muted **XP** (left) + **distance** (right); quest title + coloured task/note under; chevron top-right opens the Off Road guide tab.
-- Ready turn-ins in the zone show on the Off Road card even when the leveling guide has them later (still skipped if live step / While you're here already lists them); low-level ready hand-ins are no longer dropped by the level filter.
-- Dedupe: card skips live step + guide While-here only; While-here drops Off Road–labeled lines and quests the card already lists.
+- Ready turn-ins in the zone show on the Off Road card even when the leveling guide has them later (still skipped if the live step already lists them); low-level ready hand-ins are no longer dropped by the level filter.
+- Dedupe: card skips the **live step** only. While you're here is never filtered or owned by Off Road.
 - Other-tab tip: controlled only by Polestar’s setting again (no longer stripped when Integrate is on).
 - Lua 5.1: Engine hooks stored in upvalues (no fields on functions).
 - **Other tab tip** setting binds Polestar’s `guideWindow.otherTabNear` for real (off = hide the tip).

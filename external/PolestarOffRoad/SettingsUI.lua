@@ -1,5 +1,7 @@
 --[[
-	Settings sub-page under the Route hub section.
+	Off Road settings — section cards, two-column compact rows (Polestar
+	W.CompactRow), short blurbs + tooltips. Not a single tall stack of
+	full-width lines.
 ]]
 
 local ADDON, ns = ...
@@ -7,12 +9,15 @@ local ADDON, ns = ...
 ns.SettingsUI = ns.SettingsUI or {}
 local SUI = ns.SettingsUI
 
-local PAD = 24
+local PAD = 20
+local GAP = 16 -- between the two columns
+local SECTION_GAP = 18
+local PANEL_PAD = 10
 
 local W = Polestar and Polestar.Widgets
 
 local hub, root, scroll, body
-local rows = {}
+local sections = {} -- { head, blurb, panel, items = { {frame, span, depends, key} } }
 
 local function getBool(key)
 	return function() return ns.Settings.Get(key) and true or false end
@@ -35,79 +40,31 @@ local function setNum(key)
 	end
 end
 
-local function head(text)
-	local h = W.SectionHeader(body, { plain = true })
-	h.Text:SetText(text)
-	h.Count:Hide()
-	rows[#rows + 1] = { kind = "head", frame = h }
-end
-
-local function toggle(key, label, desc, depends)
-	local row = W.Toggle(body, label, nil, desc, nil, { get = getBool(key), set = setBool(key) })
-	rows[#rows + 1] = { kind = "toggle", key = key, frame = row, depends = depends }
-end
-
-local function slider(key, label, lo, hi, step, fmt, desc, depends, fallback)
-	if not W.Slider then return end
-	local row = W.Slider(body, label, nil, lo, hi, step, fmt, desc, nil, {
-		get = getNum(key, fallback or lo),
-		set = setNum(key),
-	})
-	rows[#rows + 1] = { kind = "slider", key = key, frame = row, depends = depends }
-end
-
-local function dropdown(key, label, choices, desc)
-	if not W.Dropdown then return end
-	local row = W.Dropdown(body, label, nil, choices, desc, nil, {
-		get = function() return ns.Settings.Get(key) end,
-		set = function(v)
-			if v == nil then ns.Settings.Set(key, nil) else ns.Settings.Set(key, v) end
-		end,
-		reset = true,
-	})
-	rows[#rows + 1] = { kind = "drop", key = key, frame = row }
-end
-
--- Setting-style row with a ghost action button (matches Toggle/Slider chrome).
-local function action(label, desc, btnText, onClick)
-	local row = CreateFrame("Button", nil, body)
-	row:SetHeight(W.RowH and W.RowH() or W.ROW_H or 40)
-	row.Rule = W.Divider(row, false, 0.6)
-	row.Rule:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
-	row.Rule:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
-	row.Label = W.Text(row, "body", "rowLabel")
-	row.Label:SetWordWrap(true)
-	row.Label:SetText(label)
-	row.Label:SetPoint("LEFT", row, "LEFT", 12, 0)
-	row.psLabel, row.psDesc, row.psTip = label, desc, label
-	row.psTipLines = desc and { desc } or nil
-	row.psTipAnchor = "ANCHOR_TOPLEFT"
-	row.Btn = W.Button(row, btnText, onClick, { ghost = true })
-	row.Btn:SetPoint("RIGHT", row, "RIGHT", -12, 0)
-	row.Label:SetPoint("RIGHT", row.Btn, "LEFT", -10, 0)
-	row.psSpan = function()
-		return 12 + (row.Btn:GetWidth() or 72) + 10
+local function tipOf(desc)
+	return function()
+		return desc and { desc } or nil
 	end
-	row:SetScript("OnClick", onClick)
-	if W.RowEnter and W.HideTip then
-		row:SetScript("OnEnter", W.RowEnter)
-		row:SetScript("OnLeave", W.HideTip)
+end
+
+local function compact(row, desc)
+	if W.CompactRow then
+		W.CompactRow(row, { tip = tipOf(desc) })
 	end
-	rows[#rows + 1] = { kind = "action", frame = row }
+	return row
 end
 
 local LEVEL_ABOVE = {
-	{ value = 0, text = "Your level only" },
-	{ value = 3, text = "+3 levels" },
-	{ value = 6, text = "+6 levels" },
-	{ value = 9, text = "+9 levels" },
+	{ value = 0, text = "Your level" },
+	{ value = 3, text = "+3" },
+	{ value = 6, text = "+6" },
+	{ value = 9, text = "+9" },
 }
 
 local LEVEL_BELOW = {
-	{ value = 3, text = "3 levels below" },
-	{ value = 6, text = "6 levels below" },
-	{ value = 9, text = "9 levels below" },
-	{ value = 0, text = "No lower limit" },
+	{ value = 3, text = "−3" },
+	{ value = 6, text = "−6" },
+	{ value = 9, text = "−9" },
+	{ value = 0, text = "Any" },
 }
 
 local function scaleFmt(v)
@@ -118,6 +75,128 @@ local function waypointsFmt(v)
 	v = math.floor((tonumber(v) or 0) + 0.5)
 	return v == 0 and "All" or tostring(v)
 end
+
+--------------------------------------------------------------------------------
+-- Section builders
+--------------------------------------------------------------------------------
+
+local cur -- active section being filled
+
+local function beginSection(title, blurb)
+	local head = W.SectionHeader(body, { plain = true })
+	head.Text:SetText(title)
+	head.Count:Hide()
+
+	local blurbFS
+	if blurb and W.Text then
+		blurbFS = W.Text(body, "caption", "textMuted")
+		blurbFS:SetJustifyH("LEFT")
+		blurbFS:SetWordWrap(true)
+		blurbFS:SetText(blurb)
+	end
+
+	local panel = W.RowPanel and W.RowPanel(body) or CreateFrame("Frame", nil, body)
+	cur = { head = head, blurb = blurbFS, panel = panel, items = {} }
+	sections[#sections + 1] = cur
+	return cur
+end
+
+-- span: "half" (default, packs two per row) | "full"
+local function addItem(frame, opts)
+	opts = opts or {}
+	cur.items[#cur.items + 1] = {
+		frame = frame,
+		span = opts.span or "half",
+		depends = opts.depends,
+		key = opts.key,
+		disableWhen = opts.disableWhen,
+	}
+	frame:SetParent(cur.panel)
+end
+
+local function toggle(key, label, desc, opts)
+	opts = opts or {}
+	local row = W.Toggle(cur.panel, label, nil, desc, nil, { get = getBool(key), set = setBool(key) })
+	compact(row, desc)
+	addItem(row, { key = key, depends = opts.depends, span = opts.span, disableWhen = opts.disableWhen })
+	return row
+end
+
+local function slider(key, label, lo, hi, step, fmt, desc, opts)
+	opts = opts or {}
+	if not W.Slider then return end
+	local row = W.Slider(cur.panel, label, nil, lo, hi, step, fmt, desc, nil, {
+		get = getNum(key, opts.fallback or lo),
+		set = setNum(key),
+	})
+	compact(row, desc)
+	addItem(row, { key = key, depends = opts.depends, span = opts.span or "half", disableWhen = opts.disableWhen })
+	return row
+end
+
+local function dropdown(key, label, choices, desc, opts)
+	opts = opts or {}
+	if not W.Dropdown then return end
+	local row = W.Dropdown(cur.panel, label, nil, choices, desc, nil, {
+		get = function() return ns.Settings.Get(key) end,
+		set = function(v)
+			if v == nil then ns.Settings.Set(key, nil) else ns.Settings.Set(key, v) end
+		end,
+		reset = true,
+	})
+	compact(row, desc)
+	addItem(row, { key = key, span = opts.span or "half", disableWhen = opts.disableWhen })
+	return row
+end
+
+local function action(label, desc, btnText, onClick, opts)
+	opts = opts or {}
+	local row = CreateFrame("Button", nil, cur.panel)
+	row:SetHeight(W.COMPACT_H or 36)
+	row.Label = W.Text(row, "body", "rowLabel")
+	row.Label:SetWordWrap(false)
+	row.Label:SetText(label)
+	row.Label:SetPoint("LEFT", row, "LEFT", 16, 0)
+	row.psLabel, row.psDesc = label, desc
+	row.Button = W.Button(row, btnText, onClick, { ghost = true })
+	row.Button:SetPoint("RIGHT", row, "RIGHT", -16, 0)
+	row.Label:SetPoint("RIGHT", row.Button, "LEFT", -10, 0)
+	row.psSpan = function()
+		return 16 + (row.Button:GetWidth() or 72) + 10
+	end
+	row:SetScript("OnClick", onClick)
+	if W.RowEnter and W.HideTip then
+		row.psTipFn = tipOf(desc)
+		row.psTipAnchor = "ANCHOR_TOPLEFT"
+		row:SetScript("OnEnter", W.RowEnter)
+		row:SetScript("OnLeave", W.HideTip)
+	end
+	compact(row, desc)
+	addItem(row, { span = opts.span or "half" })
+	return row
+end
+
+local function polestarToggle(path, label, desc, opts)
+	opts = opts or {}
+	local row = W.Toggle(cur.panel, label, path, desc)
+	compact(row, desc)
+	local prev = row:GetScript("OnClick")
+	row:SetScript("OnClick", function(self, button)
+		if prev then prev(self, button) end
+		ns.After(0, function()
+			local OT = Polestar and Polestar.UI and Polestar.UI.OtherTabCard
+			if OT and OT.Check then pcall(OT.Check) end
+			local G = Polestar and Polestar.UI and Polestar.UI.GuideFrame
+			if G and G.Layout then pcall(G.Layout) end
+		end)
+	end)
+	addItem(row, { span = opts.span or "half" })
+	return row
+end
+
+--------------------------------------------------------------------------------
+-- Build
+--------------------------------------------------------------------------------
 
 function SUI.Build(parent, shell)
 	if root then return root end
@@ -131,83 +210,121 @@ function SUI.Build(parent, shell)
 	scroll:SetPoint("TOPLEFT", root, "TOPLEFT", 0, 0)
 	scroll:SetPoint("BOTTOMRIGHT", root, "BOTTOMRIGHT", -4, 4)
 	body = scroll.Child
+	wipe(sections)
 
-	head("General")
-	toggle("writeToChat", "Write to chat", "Echo status, slash replies, and load messages in the chat frame.")
-	action("What's new", "Show the update popup again. It also appears once after each Off Road update.", "Show", function()
+	------------------------------------------------------------------------
+	beginSection("On your leveling guide",
+		"Cards under the current step. They never open a second tab. Quests already on the live step are skipped inside the card — While you're here is untouched.")
+
+	toggle("integrateSideQuests", "Zone side quests",
+		"Blue Off Road · Zone card: side quests and ready turn-ins in this region. Zone-wide, not While-you're-here range.")
+	toggle("dungeonPrep", "Dungeon prep",
+		"Violet card: dungeon accepts, hand-ins, and series starts in this zone at your level (needs Polestar Dungeons + Codex).")
+	polestarToggle("guideWindow.otherTabNear", "Other-tab tip",
+		"Polestar's blue tip when another open guide tab (including Off Road) has a nearby step. Off hides it.",
+		{ span = "full" })
+
+	------------------------------------------------------------------------
+	beginSection("What to put on the route",
+		"Which log quests and pick-ups Off Road plans — for the guide tab and the zone card.")
+
+	dropdown("planAhead", "Pick up along route", {
+		{ value = "off", text = "Log only" },
+		{ value = "nearby", text = "Nearby givers" },
+		{ value = "zone", text = "Whole zone" },
+	}, "Accept quests you'll farm and turn in on this route. Needs Polestar QuestDB.")
+	slider("localQuestRange", "Nearby range", 100, 800, 25, "%d yd",
+		"How far a giver can be when Pick up is set to Nearby.", {
+			fallback = 400,
+			disableWhen = function() return ns.Settings.Get("planAhead") ~= "nearby" end,
+		})
+
+	dropdown("highestQuestLevel", "Max level", LEVEL_ABOVE,
+		"Skip quests more than this many levels above you.")
+	dropdown("lowestQuestLevel", "Min level", LEVEL_BELOW,
+		"Skip quests more than this many levels below you. Ready turn-ins ignore this.")
+
+	toggle("includeElite", "Elite / group", "Include elite or group-tagged quests.")
+	toggle("includeDungeon", "Dungeon", "Include dungeon-tagged quests.")
+	toggle("includePvP", "PvP", "Include PvP-tagged quests.", { span = "full" })
+
+	------------------------------------------------------------------------
+	beginSection("Route behaviour",
+		"How the planner orders stops, and when map pins pause.")
+
+	toggle("bringTurnInsForward", "Pull turn-ins forward",
+		"When you pass near a ready hand-in NPC, weave that turn-in into the route early.")
+	slider("turnInReach", "Turn-in reach", 100, 600, 25, "%d yd",
+		"How close you must pass for Pull turn-ins forward.", {
+			fallback = 300,
+			depends = "bringTurnInsForward",
+		})
+
+	toggle("hideInInstances", "Hide in instances", "Pause Off Road map pins in dungeons and battlegrounds.")
+	toggle("hideInRaids", "Hide in raids", "Pause Off Road map pins inside raids.")
+
+	------------------------------------------------------------------------
+	beginSection("Map & minimap",
+		"Pins and trail for the Off Road guide tab. Scales and counts stay out of the way until pins are on.")
+
+	toggle("showMapPins", "World map pins", "Draw route stops on the world map.")
+	toggle("showMinimapMarkers", "Minimap pins", "Same stops on the minimap.", { depends = "showMapPins" })
+	toggle("showStepNumbers", "Step numbers", "Number pins in route order.", { depends = "showMapPins" })
+	toggle("showTrail", "Trail", "Marching dots between stops.", { depends = "showMapPins" })
+
+	slider("markerScale", "Map pin size", 0.6, 1.6, 0.05, scaleFmt,
+		"World-map pin scale.", { fallback = 1, depends = "showMapPins" })
+	slider("minimapMarkerScale", "Minimap size", 0.6, 1.6, 0.05, scaleFmt,
+		"Minimap pin scale.", { fallback = 1, depends = "showMinimapMarkers" })
+
+	slider("waypointsShown", "Pins ahead", 0, 40, 1, waypointsFmt,
+		"How many stops to draw ahead. All = whole route.", { fallback = 0, depends = "showMapPins", span = "half" })
+	toggle("hideQuestPins", "Hide other quest pins",
+		"Hide Questie / Blizzard / Polestar quest pins for quests already on this route.")
+
+	------------------------------------------------------------------------
+	beginSection("Chat & updates",
+		"Quiet by default. Reopen What's new any time — it also appears once after each Off Road update.")
+
+	toggle("writeToChat", "Write to chat",
+		"Echo status, slash replies, and load lines into the chat frame.")
+	action("What's new", "Reopen the update popup (also shows once after each Off Road update).", "Show", function()
 		if ns.WhatsNew and ns.WhatsNew.Show then ns.WhatsNew.Show() end
 	end)
 
-	head("Map markers")
-	toggle("showMapPins", "Map pins", "Route stops on the world map.")
-	toggle("showStepNumbers", "Step numbers", "Number each pin in route order.", "showMapPins")
-	toggle("showTrail", "Trail", "Marching dots between stops.")
-	toggle("showMinimapMarkers", "Minimap markers", "Show route pins on the minimap.", "showMapPins")
-	slider("markerScale", "Pin size", 0.6, 1.6, 0.05, scaleFmt, "World-map pin scale.", "showMapPins", 1)
-	slider("minimapMarkerScale", "Minimap pin size", 0.6, 1.6, 0.05, scaleFmt, "Minimap pin scale.", "showMinimapMarkers", 1)
-	slider("waypointsShown", "Waypoints shown", 0, 40, 1, waypointsFmt, "How many stops to draw ahead (0 = whole route).", "showMapPins", 0)
-	toggle("hideQuestPins", "Hide quest pins", "Hide Questie / Blizzard / Polestar quest pins for quests on the route.")
-
-	head("Route")
-	toggle("bringTurnInsForward", "Bring turn-ins forward", "Hand in ready quests when you pass near the NPC.")
-	slider("turnInReach", "Turn-in reach", 100, 600, 25, "%d yd", "How close a ready hand-in can be to pull it forward.", "bringTurnInsForward", 300)
-	toggle("hideInInstances", "Hide in instances", "Pause Off Road map pins inside dungeons and battlegrounds.")
-	toggle("hideInRaids", "Hide in raids", "Pause Off Road map pins inside raids.")
-
-	head("Active guide")
-	toggle("integrateSideQuests", "Integrate side quests",
-		"Blue Off Road · Zone card on your leveling guide tab for side quests in this region. Skips anything already on the live step or in While you're here.")
-	toggle("dungeonPrep", "Dungeon prep",
-		"Violet Off Road · Dungeon prep card: dungeon quests to accept, hand in, or start a series in this zone once you’re the right level. Uses Polestar’s dungeon pickup/hand-in data.")
-	-- Polestar setting guideWindow.otherTabNear — Widgets path binds Get/Set directly.
-	do
-		local row = W.Toggle(body, "Other tab tip", "guideWindow.otherTabNear",
-			"When another guide tab’s step is nearby (including Off Road), show Polestar’s blue tip above the step. Off = hide that tip.")
-		local prev = row:GetScript("OnClick")
-		row:SetScript("OnClick", function(self, button)
-			if prev then prev(self, button) end
-			ns.After(0, function()
-				local OT = Polestar and Polestar.UI and Polestar.UI.OtherTabCard
-				if OT and OT.Check then pcall(OT.Check) end
-				local G = Polestar and Polestar.UI and Polestar.UI.GuideFrame
-				if G and G.Layout then pcall(G.Layout) end
-			end)
-		end)
-		rows[#rows + 1] = { kind = "toggle", key = "otherTabNear", frame = row }
-	end
-
-	head("What to route")
-	dropdown("planAhead", "Pick up along route", {
-		{ value = "off", text = "Off — log only" },
-		{ value = "nearby", text = "Nearby givers" },
-		{ value = "zone", text = "Whole zone" },
-	}, "Accept quests you’ll farm and turn in on this route (needs Polestar QuestDB).")
-	slider("localQuestRange", "Search range", 100, 800, 25, "%d yd",
-		"How far a giver can be for Nearby pick-ups.", nil, 400)
-	dropdown("highestQuestLevel", "Highest quest level", LEVEL_ABOVE,
-		"Skip quests more than this many levels above you.")
-	dropdown("lowestQuestLevel", "Lowest quest level", LEVEL_BELOW,
-		"Skip quests more than this many levels below you.")
-	toggle("includeElite", "Elite / group quests", "Include elite or group-tagged quests.")
-	toggle("includeDungeon", "Dungeon quests", "Include dungeon-tagged quests.")
-	toggle("includePvP", "PvP quests", "Include PvP-tagged quests.")
-
+	------------------------------------------------------------------------
 	if W.SetDisabledWhen then
-		for _, entry in ipairs(rows) do
-			if entry.depends then
-				local dep = entry.depends
-				W.SetDisabledWhen(entry.frame, function()
-					return ns.Settings.Get(dep) == false
-				end)
-			elseif entry.key == "localQuestRange" then
-				W.SetDisabledWhen(entry.frame, function()
-					return ns.Settings.Get("planAhead") ~= "nearby"
-				end)
+		for _, sec in ipairs(sections) do
+			for _, item in ipairs(sec.items) do
+				local dep, when = item.depends, item.disableWhen
+				if dep or when then
+					W.SetDisabledWhen(item.frame, function()
+						if when and when() then return true end
+						if dep and ns.Settings.Get(dep) == false then return true end
+						return false
+					end)
+				end
 			end
 		end
 	end
 
 	return root
+end
+
+--------------------------------------------------------------------------------
+-- Layout
+--------------------------------------------------------------------------------
+
+local function layoutHalf(frame, panel, x, y, halfW)
+	frame:ClearAllPoints()
+	frame:SetPoint("TOPLEFT", panel, "TOPLEFT", x, -y)
+	if frame.Button and W.SetButtonText then
+		W.SetButtonText(frame.Button, frame.Button.Label and frame.Button.Label:GetText() or "Show")
+	end
+	local h = W.LayoutRow and W.LayoutRow(frame, halfW) or (frame:GetHeight() or W.COMPACT_H or 36)
+	if frame.Refresh then frame:Refresh() end
+	frame:Show()
+	return h
 end
 
 function SUI.Show()
@@ -218,38 +335,77 @@ function SUI.Hide()
 	if root then root:Hide() end
 end
 
+-- Full main column (details pane is hidden on custom sections). hub.BodyWidth
+-- stays at the Guides mid-pane width — using it left a dead half-page.
+local function mainWidth()
+	local w = hub and (hub:GetWidth() - (hub.psRail or 0) - (hub.psSidebar or 240) - 2) or 0
+	if w <= 0 and root then w = root:GetWidth() or 0 end
+	if w <= 0 then w = 878 end
+	return w
+end
+
 function SUI.Render()
 	if not root or not W then return end
-	W.ShellTitle(hub, "Off Road", "Settings")
-	local MW = (hub and hub.BodyWidth) or 640
+	W.ShellTitle(hub, "Off Road", string.format(
+		"Side quests, dungeon prep, and a zone route for your leveling guide.\nv%s · by Schmenka",
+		ns.VERSION or "?"
+	))
+	local MW = mainWidth()
 	body:SetWidth(MW)
 	local contentW = MW - PAD * 2
-	local y = 16
-	for _, entry in ipairs(rows) do
-		local f = entry.frame
-		f:ClearAllPoints()
-		f:SetPoint("TOPLEFT", body, "TOPLEFT", PAD, -y)
-		local h
-		if entry.kind == "head" then
-			f:SetWidth(contentW)
-			h = f:GetHeight() or 28
-		elseif entry.kind == "action" then
-			if f.Btn and W.SetButtonText then
-				W.SetButtonText(f.Btn, f.Btn.Label and f.Btn.Label:GetText() or "Show")
-			end
-			h = W.LayoutRow and W.LayoutRow(f, contentW) or (f:GetHeight() or W.ROW_H or 40)
-		else
-			h = W.LayoutRow and W.LayoutRow(f, contentW) or (f:GetHeight() or W.ROW_H or 36)
-			if f.Refresh then f:Refresh() end
+	local halfW = math.max(160, (contentW - 2 * PANEL_PAD - GAP) / 2)
+	local y = 12
+
+	for _, sec in ipairs(sections) do
+		local head = sec.head
+		head:ClearAllPoints()
+		head:SetPoint("TOPLEFT", body, "TOPLEFT", PAD, -y)
+		head:SetWidth(contentW)
+		head:Show()
+		y = y + (head:GetHeight() or 28)
+
+		if sec.blurb then
+			sec.blurb:ClearAllPoints()
+			sec.blurb:SetPoint("TOPLEFT", body, "TOPLEFT", PAD, -y)
+			sec.blurb:SetWidth(contentW)
+			sec.blurb:Show()
+			y = y + (sec.blurb:GetStringHeight() or 12) + 6
 		end
-		f:Show()
-		y = y + h + (entry.kind == "head" and 4 or 0)
+
+		local panel = sec.panel
+		panel:ClearAllPoints()
+		panel:SetPoint("TOPLEFT", body, "TOPLEFT", PAD, -y)
+		panel:SetWidth(contentW)
+
+		local py = PANEL_PAD
+		local i = 1
+		local items = sec.items
+		while i <= #items do
+			local a = items[i]
+			local b = items[i + 1]
+			if a.span == "full" or not b or b.span == "full" then
+				local h = layoutHalf(a.frame, panel, PANEL_PAD, py, contentW - 2 * PANEL_PAD)
+				py = py + h
+				i = i + 1
+			else
+				local h1 = layoutHalf(a.frame, panel, PANEL_PAD, py, halfW)
+				local h2 = layoutHalf(b.frame, panel, PANEL_PAD + halfW + GAP, py, halfW)
+				py = py + math.max(h1, h2)
+				i = i + 2
+			end
+		end
+		panel:SetHeight(math.max(PANEL_PAD * 2, py + PANEL_PAD))
+		panel:Show()
+		y = y + panel:GetHeight() + SECTION_GAP
 	end
-	W.SetScrollContent(scroll, y + 24)
+
+	W.SetScrollContent(scroll, y + 16)
 end
 
 function SUI.Refresh()
-	for _, entry in ipairs(rows) do
-		if entry.frame and entry.frame.Refresh then entry.frame:Refresh() end
+	for _, sec in ipairs(sections) do
+		for _, item in ipairs(sec.items) do
+			if item.frame and item.frame.Refresh then item.frame:Refresh() end
+		end
 	end
 end

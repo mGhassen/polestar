@@ -3,6 +3,7 @@
 ## 0.4.0
 
 - Settings UI rework: section cards with short blurbs, two-column compact rows (not one setting per full-width line), clearer labels/tooltips. Layout uses the full main column (was stuck at Guides mid-pane width).
+- Route page stop rows: coloured **XP** · money · distance on the right; NPC detail; Choose/Get reward items in quality colours.
 - Off Road card rows: first line is muted **XP** (left) + **distance** (right); quest title + coloured task/note under; chevron top-right opens the Off Road guide tab.
 - Ready turn-ins in the zone show on the Off Road card even when the leveling guide has them later (still skipped if the live step already lists them); low-level ready hand-ins are no longer dropped by the level filter.
 - Dedupe: card skips the **live step** only. While you're here is never filtered or owned by Off Road.

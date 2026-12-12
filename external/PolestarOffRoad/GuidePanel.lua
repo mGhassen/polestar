@@ -312,14 +312,36 @@ local function switchToOffRoad()
 	if ns.Route and ns.Route.Start then ns.Route.Start() end
 end
 
-local function aimStop(stop)
-	local Nav = Polestar and Polestar.Nav
-	if not (Nav and Nav.SetTarget and stop and stop.map and stop.mx and stop.my) then return end
-	local name = stop.title or "Off Road"
-	local t = Nav.SetTarget(stop.map, stop.mx, stop.my, name, stop.f)
-	if t and Nav.StartTrip then Nav.StartTrip(t, name, "Off Road") end
+-- Map % for Nav.SetTarget: stop.mx/my, else goal.x/y, else world → map.
+local function stopAimPoint(stop)
+	if not stop then return nil end
+	local map = stop.map
+	local x, y = tonumber(stop.mx), tonumber(stop.my)
+	local f = stop.f
+	if not (map and x and y) then
+		local g = stop.goals and stop.goals[1]
+		if g and g.map and g.x and g.y then
+			map, x, y, f = g.map, tonumber(g.x), tonumber(g.y), g.f or f
+		end
+	end
+	if not (map and x and y) and stop.c and stop.x and stop.y then
+		local Compat = Polestar and Polestar.Compat
+		if Compat and Compat.WorldToMap then
+			local mx, my = Compat.WorldToMap(stop.c, stop.x, stop.y, stop.map or map)
+			if mx and my then
+				map, x, y = stop.map or map, mx, my
+			end
+		end
+	end
+	if not (map and x and y) then return nil end
+	-- 0–1 map coords → percent (some blobs leak that).
+	if x <= 1 and y <= 1 then x, y = x * 100, y * 100 end
+	return map, x, y, f
 end
 
+local aimedStop -- last Off Road card row we pointed at (highlight)
+
+-- Must be above aimStop / row OnClick (Lua local scope — later locals are nil globals).
 local function questIdOf(stop)
 	if not stop then return nil end
 	local q = tonumber(stop.quest)
@@ -329,6 +351,116 @@ local function questIdOf(stop)
 		if q then return q end
 	end
 	return nil
+end
+
+local function paintAimMark(r, on)
+	if not r.Mark then
+		r.Mark = r:CreateTexture(nil, "ARTWORK")
+		r.Mark:SetPoint("TOPLEFT", r, "TOPLEFT", 0, 0)
+		r.Mark:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 0, 0)
+		r.Mark:SetWidth(3)
+		r.Mark:SetTexture("Interface\\Buttons\\WHITE8X8")
+	end
+	if on then
+		local Theme = theme()
+		if Theme and Theme.Color then
+			local ar, ag, ab = Theme.Color("accent")
+			r.Mark:SetVertexColor(ar or 1, ag or 0.82, ab or 0.2, 1)
+		else
+			r.Mark:SetVertexColor(1, 0.82, 0.2, 1)
+		end
+		r.Mark:Show()
+	else
+		r.Mark:Hide()
+	end
+end
+
+local function aimLabel(stop)
+	local g = stop.goals and stop.goals[1]
+	local who = g and (g.npcName or g.objName or g.target)
+	if not who and type(stop.detail) == "string" and stop.detail ~= stop.title and not stop.dungeon then
+		who = stop.detail
+	end
+	return who or stop.title or "Off Road"
+end
+
+local function paintAimedRows()
+	for _, id in ipairs(ORDER) do
+		local c = cards[id]
+		for _, r in ipairs(c and c.rows or {}) do
+			if r:IsShown() then paintAimMark(r, r.stop == aimedStop) end
+		end
+	end
+	local G = gf()
+	if G and G.UpdateTargets then pcall(G.UpdateTargets) end
+end
+
+-- Same idea as While-here: sticky aim (not a StartTrip — that ends on arrival
+-- and snaps the arrow straight back to the live step when you're already near).
+local function aimStop(stop)
+	if not stop then return end
+	local E = Polestar and Polestar.Engine
+	local Nav = Polestar and Polestar.Nav
+	local q = questIdOf(stop)
+
+	-- 1) Quest already on While-here → Engine.AimWhileHere (proven path).
+	if E and E.AimWhileHere and E.GetWhileHereList and q then
+		local ok, list = pcall(E.GetWhileHereList)
+		if ok and type(list) == "table" then
+			for i, v in ipairs(list) do
+				if tonumber(v.quest) == q then
+					if E.AimWhileHere(i) then
+						if Nav and Nav.ReleaseTarget then Nav.ReleaseTarget() end
+						aimedStop = stop
+						paintAimedRows()
+						return
+					end
+					break
+				end
+			end
+		end
+	end
+
+	-- 2) Sticky Nav override (Layers while-here when paused — no StartTrip).
+	if not (Nav and Nav.SetTarget) then return end
+	local map, x, y, f = stopAimPoint(stop)
+	if not map then
+		-- Last resort: world yards → player map.
+		local Compat = Polestar and Polestar.Compat
+		if Compat and Compat.WorldToMap and stop.c and stop.x and stop.y then
+			local pmap = Compat.GetPlayerMapPosition and select(1, Compat.GetPlayerMapPosition())
+			map = stop.map or pmap
+			if map then
+				x, y = Compat.WorldToMap(stop.c, stop.x, stop.y, map)
+				f = stop.f
+			end
+		end
+	end
+	if not (map and x and y) then
+		if UIErrorsFrame and UIErrorsFrame.AddMessage then
+			UIErrorsFrame:AddMessage("Off Road: no map position for this stop", 1, 0.35, 0.35)
+		end
+		return
+	end
+	if x <= 1 and y <= 1 then x, y = x * 100, y * 100 end
+
+	-- Drop any leftover trip so EndTrip can't yank us back next frame.
+	if Nav.EndTrip then pcall(Nav.EndTrip) end
+	local name = aimLabel(stop)
+	local t = Nav.SetTarget(map, x, y, name, f)
+	if not t then
+		-- Retry without floor flag (some maps reject "e").
+		t = Nav.SetTarget(map, x, y, name, nil)
+	end
+	if not t then
+		if UIErrorsFrame and UIErrorsFrame.AddMessage then
+			UIErrorsFrame:AddMessage("Off Road: could not point the arrow here", 1, 0.35, 0.35)
+		end
+		return
+	end
+	if Nav.SayGuideHidden then Nav.SayGuideHidden() end
+	aimedStop = stop
+	paintAimedRows()
 end
 
 -- XP you'd get for this quest at your level (Codex × Levels.Share), or nil.
@@ -526,6 +658,7 @@ local function row(c, i)
 		end)
 	end
 
+	r:EnableMouse(true)
 	r:SetScript("OnClick", function(_, button)
 		if not r.stop then return end
 		if button == "RightButton" then
@@ -638,6 +771,7 @@ local function measureCard(c, width)
 		r.Icon:SetPoint("CENTER", r, "TOPLEFT", PAD + ICON / 2, -10)
 		r.Xp:ClearAllPoints()
 		r.Xp:SetPoint("LEFT", r, "TOPLEFT", TEXT_X, -10)
+		paintAimMark(r, aimedStop == stop)
 
 		local textW = math.max(40, width - TEXT_X - (PAD - 4))
 		local metaH = 12
@@ -869,14 +1003,31 @@ ticker:SetScript("OnUpdate", function(self, dt)
 	end
 end)
 
+local function clearAimHighlight()
+	if not aimedStop then return end
+	aimedStop = nil
+	for _, id in ipairs(ORDER) do
+		local c = cards[id]
+		for _, r in ipairs(c and c.rows or {}) do
+			if r.Mark then r.Mark:Hide() end
+		end
+	end
+end
+
 ns.After(0, installHook)
 ns.After(0.5, installHook)
 ns.After(2, installHook)
 if Polestar and Polestar.On then
 	Polestar.On("GUIDE_CHANGED", function()
+		clearAimHighlight()
 		ns.After(0, function()
 			installHook()
 			if anyStored() then requestLayout() end
 		end)
 	end)
+	-- Trip ended / back to guide → drop our accent bar.
+	Polestar.On("NAV_TRIP", function(trip)
+		if not trip then clearAimHighlight() end
+	end)
+	Polestar.On("STEP_CHANGED", clearAimHighlight)
 end

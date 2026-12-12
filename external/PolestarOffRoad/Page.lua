@@ -9,7 +9,7 @@ local Page = ns.Page
 
 local KEY = "OffRoad"
 local PAD = 24
-local ROW_H = 48
+local ROW_H = 72 -- title + detail + rewards
 
 local UI = Polestar and Polestar.UI
 local Theme = Polestar and Polestar.Theme
@@ -22,6 +22,141 @@ local zoneRow
 local rows = {}
 local sectionRegistered
 local tab = "route" -- "route" | "settings"
+
+local function hexOf(kind)
+	if Theme and Theme.Hex then return Theme.Hex(kind) end
+	return "ffffffff"
+end
+
+local function paint(kind, text)
+	if type(text) ~= "string" or text == "" then return text end
+	return "|c" .. hexOf(kind) .. text .. "|r"
+end
+
+local function questIdOf(stop)
+	if not stop then return nil end
+	local q = tonumber(stop.quest)
+	if q then return q end
+	for id in pairs(stop.quests or {}) do
+		q = tonumber(id)
+		if q then return q end
+	end
+	return nil
+end
+
+local function questRec(stop)
+	local q = questIdOf(stop)
+	if not q then return nil, nil end
+	local Codex = Polestar and Polestar.Codex
+	return Codex and Codex.Quest and Codex.Quest(q), q
+end
+
+local function questXpNow(stop)
+	local rec = questRec(stop)
+	local base = rec and tonumber(rec.xp)
+	if not base or base <= 0 then return nil end
+	local Levels = Polestar and Polestar.Levels
+	local Compat = Polestar and Polestar.Compat
+	local level = (UnitLevel and UnitLevel("player")) or 1
+	local qlvl = (Compat and Compat.GetQuestLevel and Compat.GetQuestLevel(questIdOf(stop)))
+		or tonumber(rec.level) or level
+	local share = Levels and Levels.Share and Levels.Share(level, qlvl) or 1
+	return math.floor(base * share + 0.5)
+end
+
+local function fmtXp(xp)
+	if type(xp) ~= "number" or xp <= 0 then return nil end
+	local n = Polestar and Polestar.Thousands and Polestar.Thousands(xp) or tostring(xp)
+	return paint("quest", n .. " XP")
+end
+
+local function playerYardsTo(stop)
+	local Compat = Polestar and Polestar.Compat
+	if not (Compat and Compat.GetPlayerWorldPosition and stop and stop.x and stop.y) then return nil end
+	local c, px, py = Compat.GetPlayerWorldPosition()
+	if not (c and px and py) then return nil end
+	if stop.c and stop.c ~= c then return nil end
+	local dx, dy = stop.x - px, stop.y - py
+	return math.sqrt(dx * dx + dy * dy)
+end
+
+local function fmtDist(yards)
+	if type(yards) ~= "number" then return nil end
+	local text
+	if Polestar and Polestar.FormatDistance then
+		text = Polestar.FormatDistance(yards, { compact = true })
+	else
+		text = string.format("%.0f yd", yards)
+	end
+	-- Near = green, mid = warning, far = muted.
+	local kind = yards < 80 and "success" or (yards < 250 and "warning" or "textMuted")
+	return paint(kind, text)
+end
+
+local function fmtMoney(copper)
+	copper = tonumber(copper)
+	if not copper or copper <= 0 then return nil end
+	local text = Polestar and Polestar.MoneyText and Polestar.MoneyText(copper)
+	if not text or text == "" then return nil end
+	return paint("place", text)
+end
+
+-- Copper reward from a goal's authored rewards, if any.
+local function goalMoney(stop)
+	for _, g in ipairs((stop and stop.goals) or {}) do
+		local r = g.rewards
+		local m = r and tonumber(r.money)
+		if m and m > 0 then return m end
+	end
+	return nil
+end
+
+-- Item rewards only (XP/money sit in the meta strip). Codex ids, or
+-- goal.rewards.choices / .items when the goal already carries them.
+local function fmtRewards(stop)
+	local N = Polestar and Polestar.Names
+	local Compat = Polestar and Polestar.Compat
+	local parts = {}
+	local function colourName(id, fallback)
+		id = tonumber(id)
+		if not id then return fallback end
+		local name = (N and N.Item and N.Item(id)) or fallback or ("#" .. id)
+		local hex = hexOf("item")
+		if Compat and Compat.ItemQualityHex and Compat.GetItemQuality then
+			local q = Compat.GetItemQuality(id)
+			if q then hex = Compat.ItemQualityHex(q) or hex end
+		end
+		return "|c" .. hex .. name .. "|r"
+	end
+	local function addItems(list, label)
+		if type(list) ~= "table" or #list == 0 then return end
+		local names = {}
+		for _, it in ipairs(list) do
+			local id = tonumber(it) or (type(it) == "table" and tonumber(it.item or it.id))
+			local fallback = type(it) == "table" and (it.name or it.itemName) or nil
+			if id or fallback then
+				names[#names + 1] = colourName(id, fallback)
+			end
+		end
+		if #names > 0 then
+			parts[#parts + 1] = label .. " " .. table.concat(names, ", ")
+		end
+	end
+	for _, g in ipairs((stop and stop.goals) or {}) do
+		local r = g.rewards
+		if type(r) == "table" then
+			addItems(r.choices, "Choose:")
+			addItems(r.items or r.rewards, "Get:")
+			if #parts > 0 then return table.concat(parts, "  ·  ") end
+		end
+	end
+	local rec = questRec(stop)
+	if not rec then return nil end
+	addItems(rec.choices, "Choose:")
+	addItems(rec.rewards, "Get:")
+	if #parts == 0 then return nil end
+	return table.concat(parts, "  ·  ")
+end
 
 local function plannedZone()
 	local locked = ns.Settings and tonumber(ns.Settings.Get("zoneMap"))
@@ -56,22 +191,24 @@ local function row(i)
 	r = CreateFrame("Frame", nil, body)
 	r:SetHeight(ROW_H)
 	r.Num = W.Text(r, "number", "textMuted")
-	r.Num:SetPoint("TOPLEFT", r, "TOPLEFT", 0, -6)
 	r.Num:SetWidth(28)
 	r.Icon = r:CreateTexture(nil, "ARTWORK")
 	r.Icon:SetSize(ICON, ICON)
-	r.Icon:SetPoint("TOPLEFT", r.Num, "TOPRIGHT", 6, 2)
 	r.Level = W.Text(r, "caption", "textDim")
-	r.Level:SetPoint("TOPLEFT", r.Icon, "TOPRIGHT", 8, -2)
 	r.Level:SetWidth(36)
 	r.Title = W.Text(r, "label", "text")
-	r.Title:SetPoint("TOPLEFT", r.Level, "TOPRIGHT", 6, 0)
-	r.Title:SetPoint("TOPRIGHT", r, "TOPRIGHT", -8, -6)
 	r.Title:SetJustifyH("LEFT")
+	r.Title:SetWordWrap(false)
+	r.Xp = W.Text(r, "caption", "quest")
+	r.Xp:SetJustifyH("LEFT")
+	r.Dist = W.Text(r, "caption", "textMuted")
+	r.Dist:SetJustifyH("RIGHT")
 	r.Detail = W.Text(r, "caption", "textDim")
-	r.Detail:SetPoint("TOPLEFT", r.Title, "BOTTOMLEFT", 0, -2)
-	r.Detail:SetPoint("RIGHT", r, "RIGHT", -8, 0)
 	r.Detail:SetJustifyH("LEFT")
+	r.Detail:SetWordWrap(false)
+	r.Rewards = W.Text(r, "caption", "textMuted")
+	r.Rewards:SetJustifyH("LEFT")
+	r.Rewards:SetWordWrap(false)
 	r.Rule = W.Divider(r)
 	r.Rule:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 0, 0)
 	r.Rule:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", 0, 0)
@@ -81,29 +218,104 @@ end
 
 local function paintRow(r, i, stop, width)
 	r:SetWidth(width)
+	r.Num:ClearAllPoints()
+	r.Num:SetPoint("TOPLEFT", r, "TOPLEFT", 0, -8)
 	r.Num:SetText(tostring(i))
-	local tex = ns.Icons.ForStop(stop)
+
+	local tex, verb, _, color = ns.Icons and ns.Icons.ForStop(stop)
+	r.Icon:ClearAllPoints()
+	r.Icon:SetPoint("TOPLEFT", r.Num, "TOPRIGHT", 6, 2)
 	if tex then
 		r.Icon:SetTexture(tex)
-		if W.Color then W.Color(r.Icon, "textDim") end
+		if W and W.Color then
+			W.Color(r.Icon, color or (ns.Icons.Color and ns.Icons.Color(verb)) or "quest")
+		end
 		r.Icon:Show()
 	else
 		r.Icon:Hide()
 	end
+
 	local level = stop.level
 	if not level then
 		local Compat = Polestar and Polestar.Compat
-		local qid = stop.quest
-		if not qid then for q in pairs(stop.quests or {}) do qid = q; break end end
+		local qid = questIdOf(stop)
 		level = Compat and Compat.GetQuestLevel and Compat.GetQuestLevel(qid)
 	end
+	r.Level:ClearAllPoints()
+	r.Level:SetPoint("TOPLEFT", r.Icon, "TOPRIGHT", 8, -2)
 	r.Level:SetText(level and ("[" .. tostring(level) .. "]") or "")
+
+	local xpText = fmtXp(questXpNow(stop))
+	local moneyText = fmtMoney(goalMoney(stop))
+	local distText = fmtDist(playerYardsTo(stop))
+	-- Meta strip on the right: XP · money · distance (coloured).
+	local meta = {}
+	if xpText then meta[#meta + 1] = xpText end
+	if moneyText then meta[#meta + 1] = moneyText end
+	if distText then meta[#meta + 1] = distText end
+	r.Dist:ClearAllPoints()
+	r.Dist:SetPoint("TOPRIGHT", r, "TOPRIGHT", -4, -8)
+	r.Xp:ClearAllPoints()
+	r.Xp:SetPoint("TOPRIGHT", r, "TOPRIGHT", -4, -8)
+	if #meta > 0 then
+		r.Xp:SetText(table.concat(meta, "  ·  "))
+		r.Xp:Show()
+		r.Dist:SetText("")
+		r.Dist:Hide()
+	else
+		r.Xp:SetText("")
+		r.Xp:Hide()
+		r.Dist:Hide()
+	end
+
+	local metaW = (#meta > 0) and ((r.Xp:GetStringWidth() or 0) + 8) or 0
+
+	r.Title:ClearAllPoints()
+	r.Title:SetPoint("TOPLEFT", r.Level, "TOPRIGHT", 6, 0)
+	r.Title:SetPoint("TOPRIGHT", r, "TOPRIGHT", -(metaW + 8), -8)
 	r.Title:SetText(stop.title or "?")
+
 	local detail = stop.detail
 	if not detail and stop.goals and ns.Route.GoalDetail then
 		detail = ns.Route.GoalDetail(stop.goals[1])
 	end
-	r.Detail:SetText(detail or "")
+	-- Prefer Polestar "from/at NPC" wording when we have a goal.
+	local g = stop.goals and stop.goals[1]
+	if g then
+		local who = g.npcName or g.objName
+		if who then
+			local t = g.t or stop.goalType or stop.kind
+			if t == "accept" or t == "pickup" or t == "series" then
+				detail = "from " .. who
+			elseif t == "turnin" then
+				detail = "at " .. who
+			end
+		end
+	end
+	r.Detail:ClearAllPoints()
+	r.Detail:SetPoint("TOPLEFT", r.Title, "BOTTOMLEFT", 0, -2)
+	r.Detail:SetPoint("RIGHT", r, "RIGHT", -8, 0)
+	local hasDetail = type(detail) == "string" and detail ~= ""
+	if hasDetail then
+		r.Detail:SetText(detail)
+		r.Detail:Show()
+	else
+		r.Detail:SetText("")
+		r.Detail:Hide()
+	end
+
+	local rewards = fmtRewards(stop)
+	r.Rewards:ClearAllPoints()
+	r.Rewards:SetPoint("TOPLEFT", hasDetail and r.Detail or r.Title, "BOTTOMLEFT", 0, -2)
+	r.Rewards:SetPoint("RIGHT", r, "RIGHT", -8, 0)
+	if rewards then
+		r.Rewards:SetText(rewards)
+		r.Rewards:Show()
+	else
+		r.Rewards:SetText("")
+		r.Rewards:Hide()
+	end
+
 	local diff = GetQuestDifficultyColor
 	if level and diff then
 		local c = diff(level)
@@ -111,16 +323,30 @@ local function paintRow(r, i, stop, width)
 			r.Title:SetTextColor(c.r, c.g, c.b)
 			r.Level:SetTextColor(c.r, c.g, c.b)
 		end
-	elseif Theme and W.Color then
+	elseif W and W.Color then
 		W.Color(r.Title, "text")
 		W.Color(r.Level, "textDim")
 	end
+	if W and W.Color then
+		W.Color(r.Detail, "textDim")
+	end
+
+	-- Grow row to fit detail + rewards.
+	local h = 8 + 14 + 2
+	if hasDetail then h = h + 12 + 2 end
+	if rewards then h = h + 12 + 2 end
+	h = h + 8
+	r:SetHeight(math.max(ROW_H, h))
 	r:Show()
+	return r:GetHeight()
 end
 
 local function renderRoute()
 	local zone = zoneName()
-	W.ShellTitle(hub, "Off Road", "Off Road · " .. zone)
+	W.ShellTitle(hub, "Off Road", string.format(
+		"Off Road · %s\nv%s · by Schmenka",
+		zone, ns.VERSION or "?"
+	))
 
 	local MW = mainWidth()
 	body:SetWidth(MW)
@@ -233,8 +459,8 @@ local function renderRoute()
 			local r = row(i)
 			r:ClearAllPoints()
 			r:SetPoint("TOPLEFT", body, "TOPLEFT", PAD, -y)
-			paintRow(r, i, stop, contentW)
-			y = y + ROW_H
+			local rh = paintRow(r, i, stop, contentW) or r:GetHeight() or ROW_H
+			y = y + rh
 			n = i
 		end
 	end

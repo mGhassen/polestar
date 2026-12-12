@@ -11,6 +11,7 @@ local Icons = ns.Icons
 local MAP_ICON = {
 	accept = "map:quest-available",
 	pickup = "map:quest-available",
+	series = "map:quest-available",
 	turnin = "map:quest-turnin",
 	kill = "map:kill",
 	collect = "map:loot",
@@ -23,7 +24,7 @@ local MAP_ICON = {
 -- List / UI texture (Theme verb glyph).
 function Icons.Texture(verb)
 	verb = verb or "note"
-	if verb == "pickup" then verb = "accept" end
+	if verb == "pickup" or verb == "series" then verb = "accept" end
 	local Theme = Polestar and Polestar.Theme
 	if Theme and Theme.VerbIcon then
 		return Theme.VerbIcon(verb)

@@ -68,6 +68,34 @@ local function dropdown(key, label, choices, desc)
 	rows[#rows + 1] = { kind = "drop", key = key, frame = row }
 end
 
+-- Setting-style row with a ghost action button (matches Toggle/Slider chrome).
+local function action(label, desc, btnText, onClick)
+	local row = CreateFrame("Button", nil, body)
+	row:SetHeight(W.RowH and W.RowH() or W.ROW_H or 40)
+	row.Rule = W.Divider(row, false, 0.6)
+	row.Rule:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
+	row.Rule:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
+	row.Label = W.Text(row, "body", "rowLabel")
+	row.Label:SetWordWrap(true)
+	row.Label:SetText(label)
+	row.Label:SetPoint("LEFT", row, "LEFT", 12, 0)
+	row.psLabel, row.psDesc, row.psTip = label, desc, label
+	row.psTipLines = desc and { desc } or nil
+	row.psTipAnchor = "ANCHOR_TOPLEFT"
+	row.Btn = W.Button(row, btnText, onClick, { ghost = true })
+	row.Btn:SetPoint("RIGHT", row, "RIGHT", -12, 0)
+	row.Label:SetPoint("RIGHT", row.Btn, "LEFT", -10, 0)
+	row.psSpan = function()
+		return 12 + (row.Btn:GetWidth() or 72) + 10
+	end
+	row:SetScript("OnClick", onClick)
+	if W.RowEnter and W.HideTip then
+		row:SetScript("OnEnter", W.RowEnter)
+		row:SetScript("OnLeave", W.HideTip)
+	end
+	rows[#rows + 1] = { kind = "action", frame = row }
+end
+
 local LEVEL_ABOVE = {
 	{ value = 0, text = "Your level only" },
 	{ value = 3, text = "+3 levels" },
@@ -106,6 +134,9 @@ function SUI.Build(parent, shell)
 
 	head("General")
 	toggle("writeToChat", "Write to chat", "Echo status, slash replies, and load messages in the chat frame.")
+	action("What's new", "Show the update popup again. It also appears once after each Off Road update.", "Show", function()
+		if ns.WhatsNew and ns.WhatsNew.Show then ns.WhatsNew.Show() end
+	end)
 
 	head("Map markers")
 	toggle("showMapPins", "Map pins", "Route stops on the world map.")
@@ -125,7 +156,27 @@ function SUI.Build(parent, shell)
 
 	head("Active guide")
 	toggle("integrateSideQuests", "Integrate side quests",
-		"While on a leveling guide, weave log quests that aren't on that route (this zone) into the steps. Polestar's own guides open a second tab \"Integrated · …\" without leaving your guide.")
+		"On your leveling guide tab: a blue Off Road card for side quests in this zone (whole region plan, not While-you're-here range). Never a second Integrated tab. Skips anything already on the live step or in While you're here.")
+	toggle("dungeonPrep", "Dungeon prep",
+		"Violet Off Road · Dungeon prep card: dungeon quests to accept, hand in, or start a series in this zone once you’re the right level. Uses Polestar’s dungeon pickup/hand-in data.")
+	-- Polestar’s own Other-tab tip (guideWindow.otherTabNear) — exposed here so
+	-- you can kill “Other tab · N yd / Off Road: step …” without digging Polestar settings.
+	do
+		local row = W.Toggle(body, "Other tab tip", nil,
+			"When another guide tab’s step is nearby (including Off Road), show the blue tip above the step. Off = hide that card.",
+			nil, {
+				get = function()
+					local P = Polestar
+					if P and P.Get then return P.Get("guideWindow.otherTabNear") ~= false end
+					return true
+				end,
+				set = function(v)
+					local P = Polestar
+					if P and P.Set then P.Set("guideWindow.otherTabNear", v and true or false) end
+				end,
+			})
+		rows[#rows + 1] = { kind = "toggle", key = "otherTabNear", frame = row }
+	end
 
 	head("What to route")
 	dropdown("planAhead", "Pick up along route", {
@@ -184,6 +235,11 @@ function SUI.Render()
 		if entry.kind == "head" then
 			f:SetWidth(contentW)
 			h = f:GetHeight() or 28
+		elseif entry.kind == "action" then
+			if f.Btn and W.SetButtonText then
+				W.SetButtonText(f.Btn, f.Btn.Label and f.Btn.Label:GetText() or "Show")
+			end
+			h = W.LayoutRow and W.LayoutRow(f, contentW) or (f:GetHeight() or W.ROW_H or 40)
 		else
 			h = W.LayoutRow and W.LayoutRow(f, contentW) or (f:GetHeight() or W.ROW_H or 36)
 			if f.Refresh then f:Refresh() end

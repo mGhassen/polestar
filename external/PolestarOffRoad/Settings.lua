@@ -42,6 +42,9 @@ local DEFAULTS = {
 	-- Weave log quests that aren't in the active (non–Off Road) guide.
 	integrateSideQuests = false,
 
+	-- Dungeon prep card: pickups / hand-ins / series for dungeons at your level in this zone.
+	dungeonPrep = false,
+
 	-- Pick up quests along the route: "off" | "nearby" | "zone"
 	planAhead = "nearby",
 	localQuestRange = 400, -- yards for "nearby"
@@ -57,6 +60,7 @@ local REPLAN_KEYS = {
 	includeDungeon = true,
 	includePvP = true,
 	integrateSideQuests = true,
+	dungeonPrep = true,
 	planAhead = true,
 	localQuestRange = true,
 }
@@ -93,9 +97,15 @@ function Settings.Init()
 		_G.PolestarOffRoadCharDB = _G.PolestarZoneRouteCharDB
 	end
 	_G.PolestarOffRoadCharDB = _G.PolestarOffRoadCharDB or {}
+	_G.PolestarOffRoadDB = _G.PolestarOffRoadDB or {}
 	db = _G.PolestarOffRoadCharDB
 	if type(db.settings) ~= "table" then db.settings = {} end
 	if type(db.ignoredQuests) ~= "table" then db.ignoredQuests = {} end
+	-- what's-new seen is account-wide (PolestarOffRoadDB); lift old char flag once.
+	if db.whatsNewSeen and not _G.PolestarOffRoadDB.whatsNewSeen then
+		_G.PolestarOffRoadDB.whatsNewSeen = db.whatsNewSeen
+		db.whatsNewSeen = nil
+	end
 	for k, v in pairs(DEFAULTS) do
 		if db.settings[k] == nil then db.settings[k] = v end
 	end

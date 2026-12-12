@@ -52,6 +52,7 @@ local function syncActive(guideId)
 		ns.Map.Deactivate()
 	end
 	if ns.Integrate then ns.Integrate.OnGuideChanged(guideId) end
+	if ns.DungeonPrep then ns.DungeonPrep.OnGuideChanged(guideId) end
 end
 
 Polestar.On("GUIDE_CHANGED", function(guideId)
@@ -89,6 +90,10 @@ boot:SetScript("OnEvent", function(self, _, name)
 	if name ~= ADDON then return end
 	self:UnregisterEvent("ADDON_LOADED")
 	ns.Settings.Init()
+	if ns.WhatsNew and ns.WhatsNew.OnReady then ns.WhatsNew.OnReady() end
+	if ns.WhatsNew and ns.WhatsNew.MaybeShowLogin then
+		ns.After(1, function() ns.WhatsNew.MaybeShowLogin() end)
+	end
 	ns.Settings.OnChange(function(key)
 		if ns.Settings.AffectsMap(key) or key == "hideInInstances" or key == "hideInRaids" then
 			if ns.Map and ns.Map.IsActive and ns.Map.IsActive() then
@@ -101,10 +106,19 @@ boot:SetScript("OnEvent", function(self, _, name)
 			else
 				ns.Integrate.Clear()
 			end
+		elseif key == "dungeonPrep" then
+			if ns.Settings.Get("dungeonPrep") then
+				ns.DungeonPrep.Request(true)
+			else
+				ns.DungeonPrep.Clear()
+			end
 		elseif ns.Settings.Replans(key) then
 			ns.Route.Plan(true)
 			if ns.Settings.Get("integrateSideQuests") then
 				ns.Integrate.Request(true)
+			end
+			if ns.Settings.Get("dungeonPrep") then
+				ns.DungeonPrep.Request(true)
 			end
 		end
 		if ns.Page and ns.Page.RefreshSettings then ns.Page.RefreshSettings() end
@@ -122,16 +136,33 @@ events:SetScript("OnEvent", function(_, event, arg1)
 	local P = UI and UI.Picker
 	local onPage = P and P.Section and P.Section() == "OffRoad"
 	local integrating = ns.Settings and ns.Settings.Get("integrateSideQuests")
+	local dungeonPrep = ns.Settings and ns.Settings.Get("dungeonPrep")
 	if event == "PLAYER_REGEN_ENABLED" then
 		if ns.Route.IsOpen() or onPage then ns.Route.Plan(true) end
 		if integrating then ns.Integrate.Request(true) end
+		if dungeonPrep then ns.DungeonPrep.Request(true) end
 		return
 	end
+	-- Zone change / login: rebuild Off Road region cards.
+	local zoneEvent = event == "ZONE_CHANGED_NEW_AREA" or event == "PLAYER_ENTERING_WORLD"
 	if ns.Route.IsOpen() or onPage then
-		ns.Route.Plan(false)
+		ns.Route.Plan(zoneEvent)
 	end
 	if integrating then
-		ns.Integrate.Request(false)
+		ns.Integrate.Request(zoneEvent and true or false)
+	end
+	if dungeonPrep then
+		ns.DungeonPrep.Request(zoneEvent and true or false)
+	end
+end)
+
+-- First paint after load if Integrate is already on.
+ns.After(1.5, function()
+	if ns.Settings and ns.Settings.Get("integrateSideQuests") then
+		ns.Integrate.Request(true)
+	end
+	if ns.Settings and ns.Settings.Get("dungeonPrep") then
+		ns.DungeonPrep.Request(true)
 	end
 end)
 
@@ -315,6 +346,10 @@ SlashCmdList.POLESTAROFFROAD = function(msg)
 	end
 	if msg == "page" or msg == "menu" then
 		if ns.Page.Show then ns.Page.Show() end
+		return
+	end
+	if msg == "whatsnew" or msg == "new" then
+		if ns.WhatsNew and ns.WhatsNew.Show then ns.WhatsNew.Show() end
 		return
 	end
 	-- on / default

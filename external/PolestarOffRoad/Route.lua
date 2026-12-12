@@ -315,7 +315,7 @@ end
 -- Verb for Theme.VerbIcon / map glyphs ("accept" for pickups).
 function Route.GoalVerb(stopOrGoal)
 	if type(stopOrGoal) ~= "table" then return "note" end
-	if stopOrGoal.kind == "pickup" then return "accept" end
+	if stopOrGoal.kind == "pickup" or stopOrGoal.kind == "series" then return "accept" end
 	if stopOrGoal.kind == "turnin" then return "turnin" end
 	local t = stopOrGoal.goalType or stopOrGoal.t
 		or (stopOrGoal.goals and stopOrGoal.goals[1] and stopOrGoal.goals[1].t)

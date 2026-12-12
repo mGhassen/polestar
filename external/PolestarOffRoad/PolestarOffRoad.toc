@@ -2,11 +2,12 @@
 ## Title: Polestar Off Road
 ## Notes: Off-route quest planner for Polestar: orders the objectives you hold in your current zone and plays them as a guide. Needs Polestar and Polestar_Codex.
 ## Author: Schmenka
-## Version: 0.3.7
+## Version: 0.4.0
 ## Category: Polestar
 ## Group: Polestar
 ## Dependencies: Polestar
 ## OptionalDeps: Questie
+## SavedVariables: PolestarOffRoadDB
 ## SavedVariablesPerCharacter: PolestarOffRoadCharDB
 ## X-License: MIT
 ## X-Polestar-Pack: off-road
@@ -16,12 +17,15 @@
 Core.lua
 Settings.lua
 SettingsUI.lua
+WhatsNew.lua
 Icons.lua
 Solver.lua
 Blobs.lua
 Nodes.lua
 Route.lua
+GuidePanel.lua
 Integrate.lua
+DungeonPrep.lua
 Map.lua
 Page.lua
 Pack.lua

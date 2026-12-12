@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.4.0
+
+- New setting **Dungeon prep**: violet **Off Road · Dungeon prep** card for dungeon accepts, hand-ins, and series starts in this zone (at your level). Same guide tab.
+- Guide cards stack (side quests + dungeon prep).
+- Off Road region card: blue **Off Road · Zone** on the leveling tab (anchored under While you're here so fitGoals can’t clip it).
+- Own blue/violet wash (not the While-you're-here accent).
+- Integrate skips anything already on the live step or in **While you're here** (quest id + name).
+- Settings: **Other tab tip** toggles Polestar’s nearby-other-tab card (including Off Road).
+- **What's new** popup: once per account after update; reopen from Off Road → Settings or `/or whatsnew`.
+
+## 0.3.9
+
+- Integrate card is zone-wide (not While-you're-here distance), titled **Off Road · Zone** on the same guide tab.
+- Hard-closes any leftover **Integrated · …** tab from older builds; never weaves into guide steps.
+
+## 0.3.8
+
+- Integrate: Off Road side quests show as a blue/violet **Off Road** card under the guide step (like While you're here) — no second tab, no weaving into steps.
+- Skips anything already on the live step or in While you're here.
+
 ## 0.3.7
 
 - Map pins show a quest tooltip (title, level, NPC, objectives / turn-in).

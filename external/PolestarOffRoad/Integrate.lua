@@ -1,8 +1,7 @@
 --[[
 	Integrate: Off Road for the zone you're in, as a blue card on the SAME
 	guide tab (never a second "Integrated" tab, never woven into steps).
-	Skips the live step only. Quests on the card are pulled out of
-	While you're here so they aren’t listed twice.
+	Skips anything already on the live step or in While you're here.
 ]]
 
 local ADDON, ns = ...
@@ -61,15 +60,22 @@ local function questIdsInSteps(steps)
 	return set
 end
 
--- Whole-zone side plan (log quests not in this guide). Not while-here radius.
+-- Whole-zone side plan. Not while-here radius.
+--   • Work / pickups: only quests the leveling guide never touches
+--   • Ready turn-ins: always candidates (even if the guide has them later) —
+--     FilterWindowShown drops ones already on the live step / While you're here
 local function planSideStops(guideQuests, yield)
 	local nodes, start, _, _, err = ns.Nodes.Build(yield or function() end)
 	if err then return nil, nil, err end
 	nodes = nodes or {}
 	local side = {}
 	for _, node in ipairs(nodes) do
-		if node.quest and not guideQuests[node.quest] then
-			side[#side + 1] = node
+		local q = node.quest
+		if q then
+			local readyTurnIn = node.kind == "turnin" and node.ready
+			if readyTurnIn or not guideQuests[q] then
+				side[#side + 1] = node
+			end
 		end
 	end
 	if #side == 0 then return {}, start, nil end
@@ -101,10 +107,10 @@ local function signature(guideId, live, keys, zone)
 		parts[#parts + 1] = tostring(S.Get("lowestQuestLevel"))
 		parts[#parts + 1] = tostring(S.Get("planAhead") or "nearby")
 	end
-	-- Live step only — While you're here must not empty the Off Road card.
-	local liveQ = ns.LiveStepQuests and ns.LiveStepQuests() or {}
+	-- Live step + While you're here — card must not repeat either.
+	local block = ns.WindowShownQuests and ns.WindowShownQuests() or (ns.LiveStepQuests and ns.LiveStepQuests()) or {}
 	local sp = {}
-	for q in pairs(liveQ) do sp[#sp + 1] = tostring(q) end
+	for q in pairs(block) do sp[#sp + 1] = tostring(q) end
 	table.sort(sp)
 	parts[#parts + 1] = table.concat(sp, ",")
 	return table.concat(parts, "|")
@@ -145,7 +151,6 @@ local function publish(stops, msg, chat)
 			ns.GuidePanel.Clear()
 		end
 	end
-	-- Strip these quests out of While you're here (card owns them).
 	if ns.RefreshGuideWindow then ns.RefreshGuideWindow() end
 	if msg ~= nil then setStatus(msg, chat) end
 end
@@ -195,9 +200,8 @@ local function run()
 	end
 	rawStops = rawStops or {}
 
-	-- Drop only what's on the live step. While-you're-here duplicates are
-	-- removed from While you're here instead (card keeps the stop).
-	local filtered = (ns.FilterLiveStep or ns.FilterWindowShown)(rawStops)
+	-- Skip live step + While-here from this guide's later steps (not off-route).
+	local filtered = (ns.FilterWindowShown or ns.FilterLiveStep)(rawStops)
 	local zone = ns.Nodes and ns.Nodes.lastZone
 	local sig = signature(g.id, live, sideKey(filtered), zone)
 	if sig == lastSig then
@@ -253,8 +257,8 @@ end
 
 if Polestar and Polestar.On then
 	Polestar.On("WHILE_HERE_CHANGED", function()
-		-- Card content doesn’t depend on While you're here; just re-hide dupes.
-		if enabled() and ns.RefreshGuideWindow then ns.RefreshGuideWindow() end
+		-- While-here set changed → card must drop / regain those quests.
+		if enabled() then Integ.Request(false) end
 	end)
 	Polestar.On("STEP_CHANGED", function()
 		if enabled() then Integ.Request(false) end

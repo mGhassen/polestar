@@ -2,6 +2,12 @@
 
 ## 0.4.0
 
+- Off Road card rows: first line is muted **XP** (left) + **distance** (right); quest title + coloured task/note under; chevron top-right opens the Off Road guide tab.
+- Ready turn-ins in the zone show on the Off Road card even when the leveling guide has them later (still skipped if live step / While you're here already lists them); low-level ready hand-ins are no longer dropped by the level filter.
+- Dedupe: card skips live step + guide While-here only; While-here drops Off Road–labeled lines and quests the card already lists.
+- Other-tab tip: controlled only by Polestar’s setting again (no longer stripped when Integrate is on).
+- Lua 5.1: Engine hooks stored in upvalues (no fields on functions).
+- **Other tab tip** setting binds Polestar’s `guideWindow.otherTabNear` for real (off = hide the tip).
 - New setting **Dungeon prep**: violet **Off Road · Dungeon prep** card for dungeon accepts, hand-ins, and series starts in this zone (at your level). Same guide tab.
 - Guide cards stack (side quests + dungeon prep).
 - Off Road region card: blue **Off Road · Zone** on the leveling tab (anchored under While you're here so fitGoals can’t clip it).

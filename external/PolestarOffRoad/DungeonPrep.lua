@@ -72,8 +72,9 @@ local function worldOf(pt)
 end
 
 local function windowBlock()
-	-- Live step + Integrate card only (While you're here stays on the blue card).
-	local quests = ns.LiveStepQuests and ns.LiveStepQuests() or {}
+	-- Live step + While you're here + Integrate side card.
+	local quests = ns.WindowShownQuests and ns.WindowShownQuests()
+		or (ns.LiveStepQuests and ns.LiveStepQuests()) or {}
 	if ns.Integrate and ns.Integrate.Stops then
 		for _, s in ipairs(ns.Integrate.Stops() or {}) do
 			for q in pairs(s.quests or {}) do quests[tonumber(q) or q] = true end

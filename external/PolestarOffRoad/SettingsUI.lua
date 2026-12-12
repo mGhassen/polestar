@@ -156,25 +156,23 @@ function SUI.Build(parent, shell)
 
 	head("Active guide")
 	toggle("integrateSideQuests", "Integrate side quests",
-		"Blue Off Road · Zone card on your leveling guide tab for side quests in this region. Skips the live step only; those quests are pulled out of While you're here so they aren’t listed twice.")
+		"Blue Off Road · Zone card on your leveling guide tab for side quests in this region. Skips anything already on the live step or in While you're here.")
 	toggle("dungeonPrep", "Dungeon prep",
 		"Violet Off Road · Dungeon prep card: dungeon quests to accept, hand in, or start a series in this zone once you’re the right level. Uses Polestar’s dungeon pickup/hand-in data.")
-	-- Polestar’s own Other-tab tip (guideWindow.otherTabNear) — exposed here so
-	-- you can kill “Other tab · N yd / Off Road: step …” without digging Polestar settings.
+	-- Polestar setting guideWindow.otherTabNear — Widgets path binds Get/Set directly.
 	do
-		local row = W.Toggle(body, "Other tab tip", nil,
-			"When another guide tab’s step is nearby (including Off Road), show the blue tip above the step. Off = hide that card.",
-			nil, {
-				get = function()
-					local P = Polestar
-					if P and P.Get then return P.Get("guideWindow.otherTabNear") ~= false end
-					return true
-				end,
-				set = function(v)
-					local P = Polestar
-					if P and P.Set then P.Set("guideWindow.otherTabNear", v and true or false) end
-				end,
-			})
+		local row = W.Toggle(body, "Other tab tip", "guideWindow.otherTabNear",
+			"When another guide tab’s step is nearby (including Off Road), show Polestar’s blue tip above the step. Off = hide that tip.")
+		local prev = row:GetScript("OnClick")
+		row:SetScript("OnClick", function(self, button)
+			if prev then prev(self, button) end
+			ns.After(0, function()
+				local OT = Polestar and Polestar.UI and Polestar.UI.OtherTabCard
+				if OT and OT.Check then pcall(OT.Check) end
+				local G = Polestar and Polestar.UI and Polestar.UI.GuideFrame
+				if G and G.Layout then pcall(G.Layout) end
+			end)
+		end)
 		rows[#rows + 1] = { kind = "toggle", key = "otherTabNear", frame = row }
 	end
 

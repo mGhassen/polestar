@@ -221,11 +221,17 @@ function Nodes.Build(yield)
 	local allowDungeon = ns.Settings and ns.Settings.Get("includeDungeon") == true
 	local allowPvP = ns.Settings and ns.Settings.Get("includePvP") == true
 
-	local function questAllowed(q, rec)
+	local function questAllowed(q, rec, opts)
+		opts = opts or {}
 		local qlvl = Compat.GetQuestLevel and Compat.GetQuestLevel(q)
 		qlvl = tonumber(qlvl) or tonumber(rec and rec.level) or playerLevel
-		if above and above >= 0 and qlvl > playerLevel + above then return false end
-		if below and below > 0 and qlvl < playerLevel - below then return false end
+		-- Ready turn-ins skip the "too low" filter — hand them in anyway.
+		if not opts.readyTurnIn then
+			if above and above >= 0 and qlvl > playerLevel + above then return false end
+			if below and below > 0 and qlvl < playerLevel - below then return false end
+		else
+			if above and above >= 0 and qlvl > playerLevel + above then return false end
+		end
 		-- Tag: 1 elite/group, 81 dungeon, 41/81/etc vary by client; use GetQuestTagInfo when present.
 		local tag
 		if GetQuestTagInfo then
@@ -251,8 +257,9 @@ function Nodes.Build(yield)
 		-- Skipped out of the Off Road route: stay in the log, leave the plan.
 		if not isIgnored(q) then
 		local rec = Codex.Quest(q)
-		if rec and questAllowed(q, rec) then
-			local ready = Compat.IsQuestReadyForTurnIn(q) and true or false
+		local ready = rec and Compat.IsQuestReadyForTurnIn(q) and true or false
+		-- Ready hand-ins bypass the "too low level" skip so Off Road still sees them.
+		if rec and questAllowed(q, rec, { readyTurnIn = ready }) then
 			local lines = not ready and Compat.GetQuestObjectives and Compat.GetQuestObjectives(q) or nil
 			local built = Lookup.QuestStep(rec, from, { direct = true })
 			local objectiveNodes = {}

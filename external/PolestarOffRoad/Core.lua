@@ -26,10 +26,13 @@ function ns.After(seconds, fn)
 end
 
 --------------------------------------------------------------------------------
--- Dedupe model (Integrate):
---   • Off Road blue card: skip only what's on the LIVE STEP (not While you're here)
---   • While you're here: hide lines whose quest is already on the Off Road card
--- So the card owns side quests; While you're here doesn't repeat them.
+-- Dedupe (Integrate):
+--   • Off Road card: skip live step + While-here lines from THIS GUIDE's later
+--     steps (step > 0). Do NOT skip Engine off-route lines (negative step) —
+--     those ARE the side quests the card is for (filtering them emptied it).
+--   • While you're here: drop Off Road–labeled lines, and drop quests the
+--     Off Road card already lists (card owns those).
+--   • Other-tab tip: never tip for the Off Road guide while Integrate is on.
 --------------------------------------------------------------------------------
 
 local function addQuest(set, q)
@@ -37,7 +40,6 @@ local function addQuest(set, q)
 	if q then set[q] = true end
 end
 
--- Quests on the live step only.
 function ns.LiveStepQuests()
 	local set = {}
 	local E = Polestar and Polestar.Engine
@@ -51,6 +53,29 @@ function ns.LiveStepQuests()
 	local view = live and E.GetStepView and E.GetStepView(live)
 	if view and view.goals then
 		for _, g in ipairs(view.goals) do addQuest(set, g.quest) end
+	end
+	return set
+end
+
+-- Lua 5.1: cannot stick fields on functions — keep hook state in upvalues.
+local whileHereOrig -- Engine.GetWhileHereList before our wrap
+local whileHereHooked
+
+-- While-here quests from the loaded guide's own later steps only (step > 0).
+-- Engine uses negative steps for off-route / stranded / later-guide lines —
+-- those must NOT block the Off Road card.
+function ns.WhileHereQuests()
+	local set = {}
+	local E = Polestar and Polestar.Engine
+	if not (E and E.GetWhileHereList) then return set end
+	local orig = whileHereOrig or E.GetWhileHereList
+	local ok, list = pcall(orig)
+	if not ok or type(list) ~= "table" then return set end
+	for _, v in ipairs(list) do
+		local step = tonumber(v.step) or tonumber(v.firstStep)
+		if step and step > 0 then
+			addQuest(set, v.quest)
+		end
 	end
 	return set
 end
@@ -78,33 +103,20 @@ local function takeStops(quests, names, stops)
 	end
 end
 
--- Quests + names on Off Road / Dungeon prep cards (and the Off Road guide route
--- while Integrate is on — so While you're here doesn’t keep an “Off Road” line).
+-- Quests + names on Off Road / Dungeon prep cards.
 function ns.CardQuestSet()
 	local quests, names = {}, {}
 	if ns.Integrate and ns.Integrate.Stops then takeStops(quests, names, ns.Integrate.Stops()) end
 	if ns.DungeonPrep and ns.DungeonPrep.Stops then takeStops(quests, names, ns.DungeonPrep.Stops()) end
 	if ns.GuidePanel and ns.GuidePanel.AllStops then takeStops(quests, names, ns.GuidePanel.AllStops()) end
-	if ns.Settings and ns.Settings.Get("integrateSideQuests") and ns.Route and ns.Route.Stops then
-		takeStops(quests, names, ns.Route.Stops())
-	end
 	return quests, names
 end
 
-local function whileHereBlocked(v, quests, names)
-	if not v then return false end
-	local q = tonumber(v.quest)
-	if q and quests[q] then return true end
-	for _, field in ipairs({ v.subject, v.hereTitle, v.hereText, v.text, v.itemName, v.target, v.npcName, v.objName }) do
-		if type(field) == "string" then
-			local low = field:lower():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-			if names[low] then return true end
-			for n in pairs(names) do
-				if #n >= 5 and low:find(n, 1, true) then return true end
-			end
-		end
-	end
-	return false
+-- Live step + While you're here — what the Off Road card must not repeat.
+function ns.WindowShownQuests()
+	local set = ns.LiveStepQuests()
+	for q in pairs(ns.WhileHereQuests()) do set[q] = true end
+	return set
 end
 
 function ns.StopOnLiveStep(stop, liveQuests)
@@ -122,52 +134,128 @@ function ns.StopOnLiveStep(stop, liveQuests)
 	return false
 end
 
--- Drop stops that are already the live step (keep While-you're-here quests on the card).
-function ns.FilterLiveStep(stops)
-	local live = ns.LiveStepQuests()
+function ns.StopIsWindowShown(stop, quests)
+	return ns.StopOnLiveStep(stop, quests or ns.WindowShownQuests())
+end
+
+-- Drop stops already on the live step or in While you're here.
+function ns.FilterWindowShown(stops)
+	local block = ns.WindowShownQuests()
 	local out = {}
 	for _, s in ipairs(stops or {}) do
-		if not ns.StopOnLiveStep(s, live) then
+		if not ns.StopOnLiveStep(s, block) then
 			out[#out + 1] = s
 		end
 	end
 	return out
 end
 
--- Back-compat aliases used by older GuidePanel / DungeonPrep paths.
+-- Back-compat: older call sites.
+ns.FilterLiveStep = ns.FilterWindowShown
 ns.WindowShown = function()
-	return ns.LiveStepQuests(), {}, {}
+	return ns.WindowShownQuests(), {}, {}
 end
-ns.StopIsWindowShown = function(stop, quests)
-	return ns.StopOnLiveStep(stop, quests or ns.LiveStepQuests())
-end
-ns.FilterWindowShown = ns.FilterLiveStep
 
 --------------------------------------------------------------------------------
--- While you're here: hide quests the Off Road card already lists.
+-- While you're here: hide the Off Road–labeled duplicate only.
 --------------------------------------------------------------------------------
+
+local function fieldHasOffRoad(s)
+	if type(s) ~= "string" or s == "" then return false end
+	local low = s:lower():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+	return low:find("off road", 1, true) ~= nil or low:find("off-road", 1, true) ~= nil
+end
+
+local function isOffRoadWhileHereLine(v)
+	if not v then return false end
+	for _, field in ipairs({
+		v.hereText, v.text, v.subject, v.hereTitle, v.hereSub, v.keptFor, v.detail,
+	}) do
+		if fieldHasOffRoad(field) then return true end
+	end
+	-- Off Road guide route open: drop a while-here line that is the Off Road
+	-- tab's own surfacing of a quest already listed as a normal while-here row.
+	-- Detected by matching Route.Stops AND (another row for same quest exists
+	-- without Off Road label) — handled in the filter loop below via quest set.
+	return false
+end
 
 function ns.InstallWhileHereFilter()
 	local E = Polestar and Polestar.Engine
 	if not (E and type(E.GetWhileHereList) == "function") then return end
 	-- Re-bind if Engine replaced the function after our first hook.
-	if E.GetWhileHereList._orFilter then return end
+	if whileHereHooked and E.GetWhileHereList ~= whileHereHooked then
+		whileHereHooked, whileHereOrig = nil, nil
+	end
+	if whileHereHooked then return end
 	local orig = E.GetWhileHereList
+	whileHereOrig = orig
 	local function filtered(...)
 		local list = orig(...)
-		local quests, names = ns.CardQuestSet()
-		if not next(quests) and not next(names) then return list end
-		local out = {}
-		for _, v in ipairs(list or {}) do
-			if not whileHereBlocked(v, quests, names) then
-				out[#out + 1] = v
+		if type(list) ~= "table" or #list == 0 then return list end
+
+		-- Quests the Off Road / dungeon cards already list → card owns them.
+		local cardQ = {}
+		if ns.Integrate and ns.Integrate.Stops then takeStops(cardQ, {}, ns.Integrate.Stops()) end
+		if ns.DungeonPrep and ns.DungeonPrep.Stops then takeStops(cardQ, {}, ns.DungeonPrep.Stops()) end
+		if ns.GuidePanel and ns.GuidePanel.AllStops then takeStops(cardQ, {}, ns.GuidePanel.AllStops()) end
+
+		-- Off Road guide tab route (when open): used to collapse dups.
+		local routeQ = {}
+		if ns.Route and ns.Route.IsOpen and ns.Route.IsOpen() and ns.Route.Stops then
+			takeStops(routeQ, {}, ns.Route.Stops())
+		end
+
+		local pass = {}
+		for _, v in ipairs(list) do
+			local q = tonumber(v.quest)
+			-- Drop Off Road–labeled lines.
+			if isOffRoadWhileHereLine(v) then
+				-- skip
+			-- Drop off-route / any line the blue card already shows.
+			elseif q and cardQ[q] then
+				-- skip
+			else
+				pass[#pass + 1] = v
 			end
 		end
-		return out
+
+		-- Off Road tab open → one while-here row per quest on that route.
+		if next(routeQ) then
+			local best = {}
+			for _, v in ipairs(pass) do
+				local q = tonumber(v.quest)
+				if q and routeQ[q] then
+					local prev = best[q]
+					if not prev then
+						best[q] = v
+					elseif isOffRoadWhileHereLine(prev) and not isOffRoadWhileHereLine(v) then
+						best[q] = v
+					end
+				end
+			end
+			local out, used = {}, {}
+			for _, v in ipairs(pass) do
+				local q = tonumber(v.quest)
+				if q and routeQ[q] then
+					if best[q] == v and not used[q] then
+						used[q] = true
+						out[#out + 1] = v
+					end
+				else
+					out[#out + 1] = v
+				end
+			end
+			return out
+		end
+		return pass
 	end
-	filtered._orFilter = true
+	whileHereHooked = filtered
 	E.GetWhileHereList = filtered
 end
+
+-- Other-tab tip: do NOT filter Engine.OtherTabPlaces. Polestar's
+-- guideWindow.otherTabNear (exposed in Off Road settings) is the only switch.
 
 function ns.RefreshGuideWindow()
 	ns.InstallWhileHereFilter()
@@ -176,6 +264,8 @@ function ns.RefreshGuideWindow()
 		local G = Polestar and Polestar.UI and Polestar.UI.GuideFrame
 		local E = Polestar and Polestar.Engine
 		if G and G.FillHere and E then pcall(G.FillHere, E) end
+		local OT = Polestar and Polestar.UI and Polestar.UI.OtherTabCard
+		if OT and OT.Check then pcall(OT.Check) end
 		if G and G.Layout then pcall(G.Layout) end
 	end)
 end

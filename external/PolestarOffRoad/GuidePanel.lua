@@ -56,12 +56,13 @@ local function visibleStops(id)
 	local data = cards[id]
 	local stops = data and data.stops or nil
 	if not stops or #stops == 0 then return nil end
-	-- Only hide stops that are the live step — never strip for While you're here.
+	-- Hide stops already on the live step or in While you're here.
+	local block = ns.WindowShownQuests and ns.WindowShownQuests()
+		or (ns.LiveStepQuests and ns.LiveStepQuests()) or {}
 	if not ns.StopOnLiveStep then return stops end
-	local live = ns.LiveStepQuests and ns.LiveStepQuests() or {}
 	local kept = {}
 	for _, s in ipairs(stops) do
-		if not ns.StopOnLiveStep(s, live) then
+		if not ns.StopOnLiveStep(s, block) then
 			kept[#kept + 1] = s
 		end
 	end
@@ -99,22 +100,191 @@ local function playerYardsTo(stop)
 	return math.sqrt(dx * dx + dy * dy)
 end
 
-local function rowText(stop)
-	local title = stop.title or "Quest"
+--------------------------------------------------------------------------------
+-- Row copy — same shape as Polestar goal rows: quest on top, task under it,
+-- optional note. Quest / NPC / item names take Theme colours.
+--------------------------------------------------------------------------------
+
+local function hexOf(kind)
+	local Theme = theme()
+	if Theme and Theme.Hex then return Theme.Hex(kind) end
+	return "ffffffff"
+end
+
+local function paint(kind, text)
+	if type(text) ~= "string" or text == "" then return text end
+	return "|c" .. hexOf(kind) .. text .. "|r"
+end
+
+local function quoted(title)
+	if type(title) ~= "string" or title == "" then return title end
+	if Polestar and Polestar.Quoted then return Polestar.Quoted(title) end
+	return '"' .. title .. '"'
+end
+
+local function questTitleColored(stop)
+	local title = stop and stop.title or "Quest"
+	return paint("quest", quoted(title) or title)
+end
+
+-- Objective count "0/1" for a collect/kill goal, when the quest is in the log.
+local function goalProgress(g)
+	if not g or not g.quest then return nil end
+	local Compat = Polestar and Polestar.Compat
+	if not (Compat and Compat.GetQuestObjectives) then return nil end
+	local objs = Compat.GetQuestObjectives(g.quest)
+	if not objs then return nil end
+	local oi = tonumber(g.oi)
+	local o = oi and objs[oi]
+	if not o and g.itemName then
+		local label = Compat.ObjectiveLabel
+		for _, line in ipairs(objs) do
+			local t = label and label(line.text) or line.text
+			if type(t) == "string" and t:find(g.itemName, 1, true) then o = line break end
+		end
+	end
+	o = o or objs[1]
+	if not o or not o.numRequired or o.numRequired <= 0 then return nil end
+	local Theme = theme()
+	local full = (o.numFulfilled or 0) >= o.numRequired
+	local h = Theme and Theme.Hex and Theme.Hex(full and "success" or "text") or "ffffffff"
+	return "|c" .. h .. string.format("%d/%d", o.numFulfilled or 0, o.numRequired) .. "|r"
+end
+
+-- One task line for a guide goal (Polestar verb + coloured subject).
+local function taskFromGoal(g)
+	if type(g) ~= "table" then return nil end
+	local t = g.t
+	local who = g.npcName or g.objName
+	local item = g.itemName
+	local target = g.target
+	if t == "accept" then
+		return who and ("Accept from " .. paint("npc", who)) or "Accept"
+	end
+	if t == "turnin" then
+		return who and ("Turn in at " .. paint("npc", who)) or "Turn in"
+	end
+	if t == "talk" then
+		return "Talk to " .. paint("npc", who or target or "NPC")
+	end
+	if t == "collect" then
+		local line = "Collect " .. (item and paint("item", item) or target and paint("item", target) or "item")
+		local prog = goalProgress(g)
+		return prog and (line .. "  " .. prog) or line
+	end
+	if t == "kill" then
+		local name = target or who or "enemy"
+		local line = (g.tame and "Tame " or "Kill ") .. paint("npc", name)
+		local prog = goalProgress(g)
+		return prog and (line .. "  " .. prog) or line
+	end
+	if t == "interact" then
+		return "Click " .. paint("object", g.objName or target or "object")
+	end
+	if t == "use" then
+		return "Use " .. paint("item", item or "item")
+	end
+	if t == "complete" then
+		return "Complete"
+	end
+	if type(g.text) == "string" and g.text ~= "" then return g.text end
+	return nil
+end
+
+-- Verb line when the stop has no structured goals (dungeon prep, etc.).
+local function taskFromKind(stop)
+	local kind = stop.kind
 	local detail = stop.detail
-	if stop.kind == "turnin" then
-		return detail and ("Turn in " .. title .. " · " .. detail) or ("Turn in " .. title)
+	-- Side-quest detail is usually the NPC; dungeon detail is the dungeon name.
+	local npcish = detail and not stop.dungeon and detail ~= stop.title
+	if kind == "turnin" then
+		return npcish and ("Turn in at " .. paint("npc", detail)) or "Turn in"
 	end
-	if stop.kind == "pickup" or stop.kind == "accept" then
-		return detail and ("Accept " .. title .. " · " .. detail) or ("Accept " .. title)
+	if kind == "pickup" or kind == "accept" then
+		return npcish and ("Accept from " .. paint("npc", detail)) or "Accept"
 	end
-	if stop.kind == "series" then
-		return detail and ("Start: " .. title .. " · " .. detail) or ("Start: " .. title)
+	if kind == "series" then
+		return npcish and ("Start from " .. paint("npc", detail)) or "Start series"
 	end
-	if detail and detail ~= "" and detail ~= title then
-		return title .. " — " .. detail
+	local g = stop.goals and stop.goals[1]
+	if g then return taskFromGoal(g) end
+	if stop.goalType == "collect" or stop.goalType == "kill" or stop.goalType == "talk"
+		or stop.goalType == "interact" or stop.goalType == "use" then
+		return taskFromGoal({
+			t = stop.goalType,
+			npcName = npcish and detail or nil,
+			itemName = stop.goalType == "collect" and detail or nil,
+			target = detail,
+			quest = stop.quest,
+		})
+	end
+	return nil
+end
+
+local function taskText(stop)
+	local lines = {}
+	local goals = stop.goals
+	if goals and #goals > 0 then
+		for _, g in ipairs(goals) do
+			if g and g.t and g.t ~= "goto" and g.t ~= "note" then
+				local line = taskFromGoal(g)
+				if line then lines[#lines + 1] = line end
+			end
+		end
+	end
+	if #lines == 0 then
+		local line = taskFromKind(stop)
+		if line then lines[1] = line end
+	end
+	return #lines > 0 and table.concat(lines, "\n") or nil
+end
+
+-- Extra explanation under the task (dungeon name, note) — not the NPC already shown.
+local function noteText(stop)
+	local parts = {}
+	if type(stop.note) == "string" and stop.note ~= "" then
+		parts[#parts + 1] = stop.note
+	end
+	if stop.dungeon and stop.dungeon ~= "" then
+		parts[#parts + 1] = stop.dungeon
+	elseif stop.kind == "pickup" or stop.kind == "accept" or stop.kind == "series" or stop.kind == "turnin" then
+		-- detail already used as NPC in the task line for side quests.
+	elseif type(stop.detail) == "string" and stop.detail ~= "" and stop.detail ~= stop.title then
+		local usedAsNpc = false
+		for _, g in ipairs(stop.goals or {}) do
+			if g.npcName == stop.detail or g.objName == stop.detail or g.target == stop.detail
+				or g.itemName == stop.detail then
+				usedAsNpc = true
+				break
+			end
+		end
+		if not usedAsNpc then parts[#parts + 1] = stop.detail end
+	end
+	return #parts > 0 and table.concat(parts, " · ") or nil
+end
+
+-- Plain tooltip summary (no colour codes).
+local function rowPlain(stop)
+	local title = stop.title or "Quest"
+	local task = taskText(stop)
+	if task then
+		task = task:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+		return title .. " — " .. task:gsub("\n", " · ")
 	end
 	return title
+end
+
+local function switchToOffRoad()
+	local E = Polestar and Polestar.Engine
+	if E and E.GetTabs and E.SelectTab then
+		for i, t in ipairs(E.GetTabs() or {}) do
+			if t.guideId == ns.GUIDE_ID then
+				E.SelectTab(i)
+				return
+			end
+		end
+	end
+	if ns.Route and ns.Route.Start then ns.Route.Start() end
 end
 
 local function aimStop(stop)
@@ -134,6 +304,29 @@ local function questIdOf(stop)
 		if q then return q end
 	end
 	return nil
+end
+
+-- XP you'd get for this quest at your level (Codex × Levels.Share), or nil.
+local function questXpNow(stop)
+	local q = questIdOf(stop)
+	if not q then return nil end
+	local Codex = Polestar and Polestar.Codex
+	local Levels = Polestar and Polestar.Levels
+	local Compat = Polestar and Polestar.Compat
+	local rec = Codex and Codex.Quest and Codex.Quest(q)
+	local base = rec and tonumber(rec.xp)
+	if not base or base <= 0 then return nil end
+	local level = (UnitLevel and UnitLevel("player")) or 1
+	local qlvl = (Compat and Compat.GetQuestLevel and Compat.GetQuestLevel(q))
+		or tonumber(rec.level) or level
+	local share = Levels and Levels.Share and Levels.Share(level, qlvl) or 1
+	return math.floor(base * share + 0.5)
+end
+
+local function fmtXp(xp)
+	if type(xp) ~= "number" or xp <= 0 then return "" end
+	local n = Polestar and Polestar.Thousands and Polestar.Thousands(xp) or tostring(xp)
+	return n .. " XP"
 end
 
 -- Open the quest log WITH details on this quest. Polestar.ShowInQuestLog only
@@ -237,6 +430,26 @@ local function ensureCard(id, parent)
 	local e = style.edge
 	c.label:SetTextColor(e.r, e.g, e.b, 1)
 
+	-- Top-right chevron → jump to the Off Road guide tab (Other-tab style).
+	c.Go = CreateFrame("Button", nil, c.body)
+	c.Go:SetSize(22, 22)
+	c.Go.tex = c.Go:CreateTexture(nil, "ARTWORK")
+	c.Go.tex:SetAllPoints()
+	local chev = Theme.Media and Theme.Media("chevron-right")
+	if chev then c.Go.tex:SetTexture(chev) end
+	c.Go.tex:SetVertexColor(e.r, e.g, e.b, 1)
+	c.Go:SetScript("OnClick", switchToOffRoad)
+	c.Go:SetScript("OnEnter", function(self)
+		local W2 = widgets()
+		if W2 and W2.Tooltip then
+			W2.Tooltip(self, "ANCHOR_TOP", "Off Road", { "Open the Off Road guide tab." })
+		end
+	end)
+	c.Go:SetScript("OnLeave", function(self)
+		local W2 = widgets()
+		if W2 and W2.HideTooltip then W2.HideTooltip(self) end
+	end)
+
 	c.rows = {}
 	cards[id] = c
 	return c
@@ -256,15 +469,24 @@ local function row(c, i)
 	if W and W.Color then W.Color(r.Icon, "textDim") end
 
 	if W and W.Text then
-		r.Text = W.Text(r, "goal", "text")
+		r.Xp = W.Text(r, "small", "textMuted")
 		r.Dist = W.Text(r, "small", "textMuted")
+		r.Quest = W.Text(r, "goal", "text")
+		r.Task = W.Text(r, "body", "text")
+		r.Note = W.Text(r, "caption", "textMuted")
 	else
-		r.Text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		r.Xp = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 		r.Dist = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+		r.Quest = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		r.Task = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		r.Note = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	end
-	r.Text:SetJustifyH("LEFT")
-	r.Text:SetJustifyV("TOP")
-	r.Text:SetWordWrap(true)
+	for _, fs in ipairs({ r.Quest, r.Task, r.Note }) do
+		fs:SetJustifyH("LEFT")
+		fs:SetJustifyV("TOP")
+		fs:SetWordWrap(true)
+	end
+	r.Xp:SetJustifyH("LEFT")
 	r.Dist:SetJustifyH("RIGHT")
 
 	if W and W.IconButton then
@@ -286,7 +508,6 @@ local function row(c, i)
 			return
 		end
 		local q = questIdOf(r.stop)
-		-- Shift / middle: open quest log details for this quest.
 		local shift = IsShiftKeyDown and IsShiftKeyDown()
 		if q and (button == "MiddleButton" or (button == "LeftButton" and shift)) then
 			openQuestDetails(q)
@@ -299,7 +520,7 @@ local function row(c, i)
 		if not (W2 and W2.Tooltip and self.stop) then return end
 		local e = style.edge
 		local lines = {
-			rowText(self.stop),
+			rowPlain(self.stop),
 			{ "Off Road — side quest in this zone, not on this leveling step.", 0.7, 0.74, 0.92 },
 			{ "Click to point the arrow here", e.r, e.g, e.b },
 			{ "Shift-click or middle-click: open in quest log", 0.65, 0.70, 0.85 },
@@ -327,7 +548,17 @@ local function measureCard(c, width)
 	c.sub:ClearAllPoints()
 	c.sub:SetPoint("TOPLEFT", c.label, "BOTTOMLEFT", 0, -2)
 
-	local iy = 9 + (c.label:GetStringHeight() or 12) + 2 + (c.sub:GetStringHeight() or 11) + 6
+	-- Chevron top-right → Off Road tab.
+	if c.Go then
+		c.Go:ClearAllPoints()
+		c.Go:SetPoint("TOPRIGHT", c.body, "TOPRIGHT", -(PAD - 2), -6)
+		c.Go:Show()
+		local e = style.edge
+		c.Go.tex:SetVertexColor(e.r, e.g, e.b, 1)
+	end
+
+	local headH = 9 + (c.label:GetStringHeight() or 12) + 2 + (c.sub:GetStringHeight() or 11) + 6
+	local iy = headH
 	local n = 0
 	for _, stop in ipairs(c.stops or {}) do
 		if n >= MAX_ROWS then break end
@@ -337,20 +568,72 @@ local function measureCard(c, width)
 		r:Show()
 		local tex = ns.Icons and select(1, ns.Icons.ForStop(stop))
 		if tex then r.Icon:SetTexture(tex) end
-		r.Text:SetText(rowText(stop))
-		r.Dist:SetText(fmtDist(playerYardsTo(stop)))
-		r.Icon:ClearAllPoints()
-		r.Icon:SetPoint("CENTER", r, "TOPLEFT", PAD + ICON / 2, -16)
+
+		-- First row: XP (left, muted) · distance (right, muted) · close
+		local xpText = fmtXp(questXpNow(stop))
+		local distText = fmtDist(playerYardsTo(stop))
+		if xpText ~= "" then
+			r.Xp:SetText(xpText)
+			r.Xp:Show()
+		else
+			r.Xp:SetText("")
+			r.Xp:Hide()
+		end
+		r.Dist:SetText(distText)
+
+		r.Quest:SetText(questTitleColored(stop))
+		local task = taskText(stop)
+		local note = noteText(stop)
+		if task then
+			r.Task:SetText(task)
+			r.Task:Show()
+		else
+			r.Task:SetText("")
+			r.Task:Hide()
+		end
+		if note then
+			r.Note:SetText(note)
+			r.Note:Show()
+		else
+			r.Note:SetText("")
+			r.Note:Hide()
+		end
+
+		local closeR = PAD - 4 + 9
 		r.Close:ClearAllPoints()
-		r.Close:SetPoint("CENTER", r, "TOPRIGHT", -(PAD - 4 + 9), -16)
+		r.Close:SetPoint("CENTER", r, "TOPRIGHT", -closeR, -10)
 		r.Dist:ClearAllPoints()
 		r.Dist:SetPoint("RIGHT", r.Close, "LEFT", -4, 0)
-		r.Text:ClearAllPoints()
-		r.Text:SetPoint("TOPLEFT", r, "TOPLEFT", TEXT_X, -8)
-		local right = PAD - 4 + 18 + 4 + (r.Dist:GetStringWidth() or 0) + 8
-		r.Text:SetWidth(math.max(40, width - TEXT_X - right))
-		local th = math.max(16, r.Text:GetStringHeight() or 14)
-		local rh = 8 + th + 4
+		r.Icon:ClearAllPoints()
+		r.Icon:SetPoint("CENTER", r, "TOPLEFT", PAD + ICON / 2, -10)
+		r.Xp:ClearAllPoints()
+		r.Xp:SetPoint("LEFT", r, "TOPLEFT", TEXT_X, -10)
+
+		-- Quest / task get the full width under the meta row (no dist stealing space).
+		local textW = math.max(40, width - TEXT_X - (PAD - 4))
+		local metaH = 12
+		local y = 4 + metaH + 2
+
+		r.Quest:ClearAllPoints()
+		r.Quest:SetPoint("TOPLEFT", r, "TOPLEFT", TEXT_X, -y)
+		r.Quest:SetWidth(textW)
+		local qh = math.max(14, r.Quest:GetStringHeight() or 14)
+		y = y + qh
+
+		if task then
+			r.Task:ClearAllPoints()
+			r.Task:SetPoint("TOPLEFT", r, "TOPLEFT", TEXT_X, -y - 2)
+			r.Task:SetWidth(textW)
+			y = y + 2 + math.max(12, r.Task:GetStringHeight() or 12)
+		end
+		if note then
+			r.Note:ClearAllPoints()
+			r.Note:SetPoint("TOPLEFT", r, "TOPLEFT", TEXT_X, -y - 1)
+			r.Note:SetWidth(textW)
+			y = y + 1 + math.max(11, r.Note:GetStringHeight() or 11)
+		end
+
+		local rh = y + 6
 		r:ClearAllPoints()
 		r:SetPoint("TOPLEFT", c.body, "TOPLEFT", 0, -iy)
 		r:SetSize(width, rh)

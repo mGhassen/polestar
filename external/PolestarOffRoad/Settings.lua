@@ -45,6 +45,11 @@ local DEFAULTS = {
 	-- Dungeon prep card: pickups / hand-ins / series for dungeons at your level in this zone.
 	dungeonPrep = false,
 
+	-- Leveling-tab cards (Off Road + Dungeon prep).
+	cardHeight = 220, -- max px; shorter lists stay short
+	cardFoldedSide = false,
+	cardFoldedDungeon = false,
+
 	-- Pick up quests along the route: "off" | "nearby" | "zone"
 	planAhead = "nearby",
 	localQuestRange = 400, -- yards for "nearby"

@@ -19,8 +19,8 @@ local GP = ns.GuidePanel
 local PAD = 14
 local ICON = 16
 local TEXT_X = 14 + 16 + 8
-local MAX_ROWS = 10
 local STACK = { "after", "along", "upnext", "party", "xp" }
+local FOLD_KEY = { side = "cardFoldedSide", dungeon = "cardFoldedDungeon" }
 
 local STYLES = {
 	side = {
@@ -309,7 +309,12 @@ local function switchToOffRoad()
 			end
 		end
 	end
-	if ns.Route and ns.Route.Start then ns.Route.Start() end
+	if not (ns.Route and ns.Route.Start) then return end
+	local ok, err = ns.Route.Start(true)
+	if ok or err ~= "full" then return end
+	if UIErrorsFrame and UIErrorsFrame.AddMessage then
+		UIErrorsFrame:AddMessage("Off Road: six tabs is the limit. Close one to open another.", 1, 0.35, 0.35)
+	end
 end
 
 -- Map % for Nav.SetTarget: stop.mx/my, else goal.x/y, else world → map.
@@ -523,6 +528,57 @@ local function dismissStop(cardId, stop)
 	end
 end
 
+local function cardLimit()
+	local h = 220
+	if ns.Settings then h = tonumber(ns.Settings.Get("cardHeight")) or h end
+	if h < 120 then h = 120 end
+	if h > 480 then h = 480 end
+	return h
+end
+
+local function isFolded(id)
+	local key = FOLD_KEY[id]
+	return key and ns.Settings and ns.Settings.Get(key) and true or false
+end
+
+local function taskLine(n)
+	n = tonumber(n) or 0
+	if n == 1 then return "1 task" end
+	return string.format("%d tasks", n)
+end
+
+local function syncBar(c)
+	local sf = c.scroll
+	local bar = sf and sf.Bar
+	if not bar then return end
+	local view = sf.psView or sf:GetHeight() or 0
+	local content = sf.psContent or 0
+	if (c.hover or c.dragging) and content > view + 1 and view > 0 then
+		bar:Show()
+	else
+		bar:Hide()
+	end
+end
+
+local function bindHover(c, f)
+	if not f or f.psOffRoadHover then return end
+	f.psOffRoadHover = true
+	f:HookScript("OnEnter", function()
+		c.hover = true
+		syncBar(c)
+	end)
+	f:HookScript("OnLeave", function()
+		ns.After(0, function()
+			if c.dragging then return end
+			if c.frame and c.frame:IsShown() and c.frame.IsMouseOver and c.frame:IsMouseOver() then
+				return
+			end
+			c.hover = false
+			syncBar(c)
+		end)
+	end)
+end
+
 local function paintPanel(c)
 	local Theme = theme()
 	if not (Theme and c.panel) then return end
@@ -537,59 +593,100 @@ end
 
 local function ensureCard(id, parent)
 	local c = cards[id]
-	if c and c.frame and c.frame:GetParent() == parent then return c end
+	if c and c.frame and c.scroll and c.frame:GetParent() == parent then return c end
 	local Theme, W = theme(), widgets()
-	if not (Theme and parent) then return nil end
+	if not (Theme and W and W.Scroll and parent) then return nil end
 	local style = STYLES[id] or STYLES.side
 
 	c = c or { id = id, stops = {}, title = "Off Road", rows = {} }
 	c.style = style
+	c.id = id
 
 	if c.frame then c.frame:Hide() end
 	c.frame = CreateFrame("Frame", "PolestarOffRoadCard_" .. id, parent)
 	c.frame:Hide()
+	c.frame:EnableMouse(true)
+	c.frame:EnableMouseWheel(true)
 
-	c.body = CreateFrame("Frame", nil, c.frame)
-	c.body:SetPoint("TOPLEFT", c.frame, "TOPLEFT", 0, 0)
-	c.body:SetPoint("TOPRIGHT", c.frame, "TOPRIGHT", 0, 0)
-
-	c.panel = c.body:CreateTexture(nil, "BACKGROUND", nil, -6)
+	c.panel = c.frame:CreateTexture(nil, "BACKGROUND", nil, -6)
 	c.panel:SetTexture(Theme.Media("white"))
-	c.panel:SetPoint("TOPLEFT", c.body, "TOPLEFT", PAD - 6, -3)
-	c.panel:SetPoint("BOTTOMRIGHT", c.body, "BOTTOMRIGHT", -(PAD - 6), 3)
+	c.panel:SetPoint("TOPLEFT", c.frame, "TOPLEFT", PAD - 6, -3)
+	c.panel:SetPoint("BOTTOMRIGHT", c.frame, "BOTTOMRIGHT", -(PAD - 6), 3)
 
-	c.edge = c.body:CreateTexture(nil, "ARTWORK")
+	c.edge = c.frame:CreateTexture(nil, "ARTWORK")
 	c.edge:SetTexture(Theme.Media("white"))
 	c.edge:SetPoint("TOPLEFT", c.panel, "TOPLEFT", 0, 0)
 	c.edge:SetPoint("BOTTOMLEFT", c.panel, "BOTTOMLEFT", 0, 0)
 	c.edge:SetWidth(2)
 
-	if W and W.Painter then
+	if W.Painter then
 		W.Painter(c.panel, function() paintPanel(c) end)
 	else
 		paintPanel(c)
 	end
 
-	if W and W.Text then
-		c.label = W.Text(c.body, "small", "accent")
-		c.sub = W.Text(c.body, "caption", "textMuted")
-	else
-		c.label = c.body:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-		c.sub = c.body:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	c.scroll = W.Scroll(c.frame)
+	c.scroll:EnableMouse(true)
+	c.body = c.scroll.Child
+	local bar = c.scroll.Bar
+	if bar then
+		-- W.Scroll shows the bar whenever the list overflows. Keep it hidden
+		-- until the pointer is on the card (or the thumb is being dragged).
+		bar:HookScript("OnShow", function(self)
+			if c.hover or c.dragging then return end
+			self:Hide()
+		end)
+		bar:HookScript("OnMouseDown", function() c.dragging = true end)
+		bar:HookScript("OnMouseUp", function()
+			c.dragging = false
+			if not (c.frame.IsMouseOver and c.frame:IsMouseOver()) then c.hover = false end
+			syncBar(c)
+		end)
 	end
+
+	c.label = W.Text(c.frame, "small", "accent")
+	c.sub = W.Text(c.frame, "caption", "textMuted")
+	c.count = W.Text(c.frame, "caption", "textMuted")
 	c.label:SetJustifyH("LEFT")
+	c.label:SetWordWrap(false)
 	c.sub:SetJustifyH("LEFT")
+	c.sub:SetWordWrap(true)
+	c.count:SetJustifyH("RIGHT")
+	c.count:SetWordWrap(false)
 	local e = style.edge
 	c.label:SetTextColor(e.r, e.g, e.b, 1)
 
-	-- Top-right chevron → jump to the Off Road guide tab (Other-tab style).
-	c.Go = CreateFrame("Button", nil, c.body)
+	c.head = CreateFrame("Button", nil, c.frame)
+	c.head:RegisterForClicks("LeftButtonUp")
+	c.head:SetScript("OnClick", function()
+		local key = FOLD_KEY[c.id]
+		if not (key and ns.Settings) then return end
+		ns.Settings.Set(key, not isFolded(c.id))
+	end)
+	c.head:SetScript("OnEnter", function(self)
+		local W2 = widgets()
+		if not (W2 and W2.Tooltip) then return end
+		local n = #(c.stops or {})
+		if isFolded(c.id) then
+			W2.Tooltip(self, "ANCHOR_TOP", taskLine(n), { "Click to expand." })
+		else
+			W2.Tooltip(self, "ANCHOR_TOP", c.title or "Off Road", { "Click to fold." })
+		end
+	end)
+	c.head:SetScript("OnLeave", function(self)
+		local W2 = widgets()
+		if W2 and W2.HideTooltip then W2.HideTooltip(self) end
+	end)
+
+	-- Top-right chevron → Off Road guide tab. Opens one when it isn't already.
+	c.Go = CreateFrame("Button", nil, c.frame)
 	c.Go:SetSize(22, 22)
 	c.Go.tex = c.Go:CreateTexture(nil, "ARTWORK")
 	c.Go.tex:SetAllPoints()
 	local chev = Theme.Media and Theme.Media("chevron-right")
 	if chev then c.Go.tex:SetTexture(chev) end
 	c.Go.tex:SetVertexColor(e.r, e.g, e.b, 1)
+	c.Go:SetFrameLevel(c.head:GetFrameLevel() + 2)
 	c.Go:SetScript("OnClick", switchToOffRoad)
 	c.Go:SetScript("OnEnter", function(self)
 		local W2 = widgets()
@@ -601,6 +698,19 @@ local function ensureCard(id, parent)
 		local W2 = widgets()
 		if W2 and W2.HideTooltip then W2.HideTooltip(self) end
 	end)
+
+	c.frame:SetScript("OnMouseWheel", function(_, delta)
+		local sf = c.scroll
+		if not (sf and sf:IsShown()) then return end
+		local wheel = sf:GetScript("OnMouseWheel")
+		if wheel then wheel(sf, delta) end
+		syncBar(c)
+	end)
+
+	bindHover(c, c.frame)
+	bindHover(c, c.head)
+	bindHover(c, c.Go)
+	bindHover(c, c.scroll)
 
 	c.rows = {}
 	cards[id] = c
@@ -654,6 +764,13 @@ local function row(c, i)
 	end
 
 	r:EnableMouse(true)
+	r:SetScript("OnMouseWheel", function(_, delta)
+		local sf = c.scroll
+		if not (sf and sf:IsShown()) then return end
+		local wheel = sf:GetScript("OnMouseWheel")
+		if wheel then wheel(sf, delta) end
+		syncBar(c)
+	end)
 	r:SetScript("OnClick", function(_, button)
 		if not r.stop then return end
 		if button == "RightButton" then
@@ -686,35 +803,75 @@ local function row(c, i)
 		if W2 and W2.HideTooltip then W2.HideTooltip(self) end
 	end)
 
+	bindHover(c, r)
 	c.rows[i] = r
 	return r
 end
 
--- Fill card contents; height only (points set by chain).
-local function measureCard(c, width)
+local function placeHead(c, width, folded, n)
 	local style = c.style or STYLES.side
-	paintPanel(c)
 	c.label:SetText(c.title or "Off Road")
-	c.sub:SetText(c.subtitle or style.sub)
-	c.label:ClearAllPoints()
-	c.label:SetPoint("TOPLEFT", c.body, "TOPLEFT", PAD, -9)
-	c.sub:ClearAllPoints()
-	c.sub:SetPoint("TOPLEFT", c.label, "BOTTOMLEFT", 0, -2)
-
-	-- Chevron top-right → Off Road tab.
 	if c.Go then
 		c.Go:ClearAllPoints()
-		c.Go:SetPoint("TOPRIGHT", c.body, "TOPRIGHT", -(PAD - 2), -6)
+		c.Go:SetPoint("TOPRIGHT", c.frame, "TOPRIGHT", -(PAD - 2), folded and -4 or -6)
 		c.Go:Show()
 		local e = style.edge
 		c.Go.tex:SetVertexColor(e.r, e.g, e.b, 1)
 	end
+	c.label:ClearAllPoints()
+	c.label:SetPoint("TOPLEFT", c.frame, "TOPLEFT", PAD, folded and -8 or -9)
+	local headH
+	if folded then
+		c.sub:Hide()
+		c.count:SetText(taskLine(n))
+		c.count:Show()
+		local countW = math.ceil((c.count:GetStringWidth() or 36) + 8)
+		c.label:SetWidth(math.max(40, width - PAD - (PAD - 2) - 22 - 6 - countW))
+		c.count:ClearAllPoints()
+		c.count:SetPoint("RIGHT", c.Go, "LEFT", -4, 0)
+		headH = 8 + (c.label:GetStringHeight() or 12) + 8
+	else
+		c.count:Hide()
+		c.sub:SetText(c.subtitle or style.sub)
+		c.sub:Show()
+		local textW = math.max(40, width - PAD - (PAD - 2) - 22 - 6)
+		c.label:SetWidth(textW)
+		c.sub:ClearAllPoints()
+		c.sub:SetPoint("TOPLEFT", c.label, "BOTTOMLEFT", 0, -2)
+		c.sub:SetWidth(textW)
+		headH = 9 + (c.label:GetStringHeight() or 12) + 2 + (c.sub:GetStringHeight() or 11) + 6
+	end
+	if c.head and c.Go then
+		c.head:ClearAllPoints()
+		c.head:SetPoint("TOPLEFT", c.frame, "TOPLEFT", 0, 0)
+		c.head:SetPoint("TOPRIGHT", c.Go, "TOPLEFT", -2, 0)
+		c.head:SetHeight(headH)
+	end
+	return headH
+end
 
-	local headH = 9 + (c.label:GetStringHeight() or 12) + 2 + (c.sub:GetStringHeight() or 11) + 6
-	local iy = headH
+local function hideRows(c)
+	for _, r in ipairs(c.rows or {}) do
+		r:Hide()
+		r.stop = nil
+	end
+end
+
+local function measureCard(c, width)
+	paintPanel(c)
+	local nStops = #(c.stops or {})
+	local folded = isFolded(c.id)
+	local headH = placeHead(c, width, folded, nStops)
+	if folded then
+		hideRows(c)
+		if c.scroll then c.scroll:Hide() end
+		c.frame:SetHeight(headH)
+		return headH
+	end
+
+	local iy = 0
 	local n = 0
 	for _, stop in ipairs(c.stops or {}) do
-		if n >= MAX_ROWS then break end
 		n = n + 1
 		local r = row(c, n)
 		r.stop = stop
@@ -803,9 +960,23 @@ local function measureCard(c, width)
 		c.rows[i].stop = nil
 	end
 
-	local h = math.max(36, iy + 6)
-	c.body:SetSize(width, h)
+	local contentH = math.max(1, iy + 4)
+	local room = cardLimit() - headH
+	if room < 28 then room = 28 end
+	local viewH = math.min(contentH, room)
+	local h = headH + viewH
 	c.frame:SetHeight(h)
+	if c.scroll then
+		c.scroll:Show()
+		c.scroll:ClearAllPoints()
+		c.scroll:SetPoint("TOPLEFT", c.frame, "TOPLEFT", 0, -headH)
+		c.scroll:SetPoint("TOPRIGHT", c.frame, "TOPRIGHT", 0, -headH)
+		c.scroll:SetHeight(viewH)
+		c.body:SetWidth(width)
+		local W = widgets()
+		if W and W.SetScrollContent then W.SetScrollContent(c.scroll, contentH, viewH) end
+		syncBar(c)
+	end
 	return h
 end
 
@@ -925,14 +1096,26 @@ local function installHook()
 	-- Do not also wrap GF.HookValue — it already calls Theme.SkinHookValue*.
 end
 
+local layoutQueued
+
 local function requestLayout()
 	installHook()
 	local G = gf()
-	if G and G.Layout then
-		ns.After(0, function()
-			if G.Layout then G.Layout() end
-		end)
-	end
+	if not (G and G.Layout) then return end
+	if layoutQueued then return end
+	layoutQueued = true
+	ns.After(0, function()
+		layoutQueued = false
+		if G.Layout then G.Layout() end
+	end)
+end
+
+if ns.Settings and ns.Settings.OnChange then
+	ns.Settings.OnChange(function(key)
+		if key == "cardHeight" or key == "cardFoldedSide" or key == "cardFoldedDungeon" then
+			requestLayout()
+		end
+	end)
 end
 
 function GP.SetCard(id, opts)

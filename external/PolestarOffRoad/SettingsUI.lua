@@ -76,6 +76,10 @@ local function waypointsFmt(v)
 	return v == 0 and "All" or tostring(v)
 end
 
+local function pxFmt(v)
+	return string.format("%d px", math.floor((tonumber(v) or 0) + 0.5))
+end
+
 --------------------------------------------------------------------------------
 -- Section builders
 --------------------------------------------------------------------------------
@@ -223,6 +227,14 @@ function SUI.Build(parent, shell)
 	polestarToggle("guideWindow.otherTabNear", "Other-tab tip",
 		"Polestar's blue tip when another open guide tab (including Off Road) has a nearby step. Off hides it.",
 		{ span = "full" })
+
+	------------------------------------------------------------------------
+	beginSection("Look",
+		"Off Road and Dungeon prep cards on the leveling guide. Click a card title to fold it to a task count. The scroll bar shows only while the pointer is on the card.")
+
+	slider("cardHeight", "Card height", 120, 480, 10, pxFmt,
+		"Tallest each card grows. Extra tasks scroll inside. A shorter list stays short.",
+		{ fallback = 220, span = "full" })
 
 	------------------------------------------------------------------------
 	beginSection("What to put on the route",

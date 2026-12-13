@@ -81,7 +81,56 @@ events:RegisterEvent("QUEST_TURNED_IN")
 events:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
+events:RegisterEvent("PLAYER_CONTROL_LOST")
+events:RegisterEvent("PLAYER_CONTROL_GAINED")
 events:RegisterEvent("ADDON_LOADED")
+
+-- Taxi: GetBestMapForUnit stays the continent for the whole flight, so a
+-- zone event mid-air plans continent-wide cards. Landing often fires no new
+-- zone event (that zone already changed overhead). Refresh once the player
+-- map is a region again — the client keeps the continent for a moment after
+-- the gryphon lands.
+local aloft
+
+local function onTaxi()
+	return UnitOnTaxi and UnitOnTaxi("player") and true or false
+end
+
+local function mapIsWide(map)
+	if not map then return true end
+	local C = Polestar and Polestar.Compat
+	if C and C.IsWideMap then return C.IsWideMap(map) and true or false end
+	local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(map)
+	local t = info and info.mapType
+	return type(t) == "number" and t < 3
+end
+
+local function refreshPlans(force)
+	local UI = Polestar and Polestar.UI
+	local P = UI and UI.Picker
+	local onPage = P and P.Section and P.Section() == "OffRoad"
+	if ns.Route.IsOpen() or onPage then ns.Route.Plan(force) end
+	if ns.Settings and ns.Settings.Get("integrateSideQuests") then
+		ns.Integrate.Request(force)
+	end
+	if ns.Settings and ns.Settings.Get("dungeonPrep") then
+		ns.DungeonPrep.Request(force)
+	end
+end
+
+local function refreshAfterLanding(tries)
+	if onTaxi() then
+		aloft = true
+		return
+	end
+	local from = Polestar and Polestar.PlayerPoint and Polestar.PlayerPoint()
+	if mapIsWide(from and from.map) and tries < 6 then
+		ns.After(0.4, function() refreshAfterLanding(tries + 1) end)
+		return
+	end
+	aloft = nil
+	refreshPlans(true)
+end
 
 -- Init settings as soon as our SV loads (also safe if already loaded).
 local boot = CreateFrame("Frame")
@@ -132,17 +181,27 @@ events:SetScript("OnEvent", function(_, event, arg1)
 		end
 		return
 	end
+	if event == "PLAYER_CONTROL_LOST" then
+		ns.After(0.5, function()
+			if onTaxi() then aloft = true end
+		end)
+		return
+	end
+	if event == "PLAYER_CONTROL_GAINED" then
+		if aloft or onTaxi() then
+			ns.After(0.4, function() refreshAfterLanding(0) end)
+		end
+		return
+	end
+	if event == "PLAYER_REGEN_ENABLED" then
+		refreshPlans(true)
+		return
+	end
 	local UI = Polestar and Polestar.UI
 	local P = UI and UI.Picker
 	local onPage = P and P.Section and P.Section() == "OffRoad"
 	local integrating = ns.Settings and ns.Settings.Get("integrateSideQuests")
 	local dungeonPrep = ns.Settings and ns.Settings.Get("dungeonPrep")
-	if event == "PLAYER_REGEN_ENABLED" then
-		if ns.Route.IsOpen() or onPage then ns.Route.Plan(true) end
-		if integrating then ns.Integrate.Request(true) end
-		if dungeonPrep then ns.DungeonPrep.Request(true) end
-		return
-	end
 	-- Zone change / login: rebuild Off Road region cards.
 	local zoneEvent = event == "ZONE_CHANGED_NEW_AREA" or event == "PLAYER_ENTERING_WORLD"
 	if ns.Route.IsOpen() or onPage then

@@ -658,7 +658,10 @@ function Route.PlanPreview(force)
 	Route.RequestPlan(force == true, true)
 end
 
-function Route.Start()
+-- `newTab`: open a guide tab (Engine.OpenTab) instead of replacing the one
+-- on screen (Engine.SetGuide). OpenTab also selects the tab when it is
+-- already open.
+function Route.Start(newTab)
 	local E = Polestar and Polestar.Engine
 	if not E then return nil, "engine" end
 	-- Pack.lua already registered the guide. Don't re-stub here — that wiped
@@ -668,7 +671,15 @@ function Route.Start()
 		local okReg, regErr = Polestar.RegisterGuide(ns.Route.StubGuide())
 		if not okReg then return nil, regErr or "register" end
 	end
-	if E.SetGuide and not E.SetGuide(ns.GUIDE_ID) then return nil, "setguide" end
+	if newTab then
+		if not (E.OpenTab and E.OpenTab(ns.GUIDE_ID)) then
+			local n = E.GetTabs and #(E.GetTabs() or {}) or 0
+			if n >= (E.MAX_TABS or 6) then return nil, "full" end
+			return nil, "opentab"
+		end
+	elseif E.SetGuide and not E.SetGuide(ns.GUIDE_ID) then
+		return nil, "setguide"
+	end
 	-- Push any preview stops immediately so the window isn't empty/complete.
 	if #stops > 0 then applySteps(stepsFromStops(stops)) end
 	ns.After(0, function()

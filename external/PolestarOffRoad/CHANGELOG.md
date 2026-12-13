@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Card chevron opens an Off Road guide tab when one isn't already open, instead of replacing the guide on screen.
+- After a flight, Off Road cards rebuild for the region you landed in. They were staying on the continent plan until a tab switch.
+- Look: **Card height** caps the Off Road and Dungeon prep cards. Extra tasks scroll; the bar shows only while the pointer is on the card. Click the title to fold the card to a task count.
+
 ## 0.4.0
 
 - Settings UI rework: section cards with short blurbs, two-column compact rows (not one setting per full-width line), clearer labels/tooltips. Layout uses the full main column (was stuck at Guides mid-pane width).

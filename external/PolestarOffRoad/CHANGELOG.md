@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- Perf: Off Road · Zone and Dungeon prep no longer re-solve / relayout on every While-you're-here proximity tick while you walk. Same cards; rebuilds stay on quest log, zone, step, guide, and settings. Identical plans skip the guide-window refresh.
+
 ## 0.4.1
 
 - Card chevron opens an Off Road guide tab when one isn't already open, instead of replacing the guide on screen.

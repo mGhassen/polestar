@@ -13,6 +13,7 @@ local SIDE = { Alliance = "A", Horde = "H" }
 local MAX_STOPS = 10
 
 local lastSig
+local lastInputSig -- cheap gate: skip dungeon scan when inputs match
 local settleArmed
 local settleAgain
 local active
@@ -82,6 +83,30 @@ local function windowBlock()
 		end
 	end
 	return quests, {}
+end
+
+-- Zone / level / blocked quests / ignores — skip Dg.List scan when unchanged.
+local function inputSignature(zone)
+	local parts = {
+		tostring(zone),
+		tostring((UnitLevel and UnitLevel("player")) or 0),
+		ns.Settings and ns.Settings.IgnoredSignature and ns.Settings.IgnoredSignature() or "",
+	}
+	local quests = windowBlock()
+	local sp = {}
+	for q in pairs(quests) do sp[#sp + 1] = tostring(q) end
+	table.sort(sp)
+	parts[#parts + 1] = table.concat(sp, ",")
+	local Compat = Polestar and Polestar.Compat
+	local held = Compat and Compat.GetLogQuests and Compat.GetLogQuests() or {}
+	for _, q in ipairs(held) do
+		local s = tostring(q)
+		if Compat.IsQuestReadyForTurnIn and Compat.IsQuestReadyForTurnIn(q) then
+			s = s .. "r"
+		end
+		parts[#parts + 1] = s
+	end
+	return table.concat(parts, "|")
 end
 
 local function makeStop(kind, title, dungeonName, questId, pt, rank)
@@ -247,7 +272,7 @@ local function publish(stops, msg, chat)
 end
 
 local function restore()
-	prepStops, active, lastSig, status = {}, nil, nil, nil
+	prepStops, active, lastSig, lastInputSig, status = {}, nil, nil, nil, nil
 	if ns.GuidePanel and ns.GuidePanel.ClearCard then ns.GuidePanel.ClearCard("dungeon") end
 	if ns.RefreshGuideWindow then ns.RefreshGuideWindow() end
 end
@@ -283,6 +308,11 @@ local function run()
 		return
 	end
 
+	local inSig = inputSignature(zone)
+	if inSig == lastInputSig then
+		return
+	end
+
 	local stops, err = planDungeonStops(zone)
 	local sig = table.concat({
 		tostring(zone),
@@ -296,8 +326,8 @@ local function run()
 		parts[#parts + 1] = tostring(s.quest or "")
 	end
 	sig = table.concat(parts, ",")
+	lastInputSig = inSig
 	if sig == lastSig then
-		if active and ns.GuidePanel and ns.GuidePanel.Refresh then ns.GuidePanel.Refresh() end
 		return
 	end
 	lastSig = sig
@@ -323,7 +353,7 @@ local function run()
 end
 
 function DP.Request(force)
-	if force then lastSig = nil end
+	if force then lastSig, lastInputSig = nil, nil end
 	if settleArmed then
 		settleAgain = true
 		if force then settleAgain = "force" end
@@ -350,10 +380,8 @@ function DP.OnGuideChanged(guideId)
 end
 
 if Polestar and Polestar.On then
+	-- Not WHILE_HERE_CHANGED — same as Integrate: proximity ticks ≠ plan inputs.
 	Polestar.On("STEP_CHANGED", function()
-		if enabled() then DP.Request(false) end
-	end)
-	Polestar.On("WHILE_HERE_CHANGED", function()
 		if enabled() then DP.Request(false) end
 	end)
 	Polestar.On("GUIDE_CHANGED", function(id)

@@ -4,7 +4,7 @@ _G.PolestarOffRoad = ns
 ns.ADDON = ADDON
 ns.PACK_ID = "off-road"
 ns.GUIDE_ID = "off-road/current"
-ns.VERSION = "0.4.1"
+ns.VERSION = "0.4.2"
 
 function ns.Print(msg)
 	-- Quiet until SavedVariables exist and writeToChat is on (default off).

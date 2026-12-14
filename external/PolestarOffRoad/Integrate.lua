@@ -13,6 +13,7 @@ local LEGACY_ID = "off-road/integrated"
 local SETTLE = 0.6
 
 local lastSig
+local lastInputSig -- cheap gate: skip Nodes.Build / Solve when inputs match
 local settleArmed
 local settleAgain -- Request while settling → run once more after
 local active
@@ -98,6 +99,58 @@ local function sideKey(stops)
 	return table.concat(parts, ",")
 end
 
+-- Inputs that change the side plan (mirrors Route.signature + guide/live block).
+-- No solve — used to skip Nodes.Build when nothing relevant moved.
+local function inputSignature(guideId, live)
+	local Compat = Polestar and Polestar.Compat
+	if not Compat then return "" end
+	local from = Polestar.PlayerPoint and Polestar.PlayerPoint()
+	local S = ns.Settings
+	local parts = {
+		tostring(guideId),
+		tostring(live),
+		tostring(from and from.map),
+		tostring(S and S.Get("zoneMap") or 0),
+		tostring(S and S.Get("highestQuestLevel") or 3),
+		tostring(S and S.Get("lowestQuestLevel") or 6),
+		S and S.Get("includeElite") ~= false and "1" or "0",
+		S and S.Get("includeDungeon") and "1" or "0",
+		S and S.Get("includePvP") and "1" or "0",
+		tostring(S and S.Get("planAhead") or "nearby"),
+		tostring(S and S.Get("localQuestRange") or 400),
+		S and S.IgnoredSignature and S.IgnoredSignature() or "",
+	}
+	local block = ns.WindowShownQuests and ns.WindowShownQuests()
+		or (ns.LiveStepQuests and ns.LiveStepQuests()) or {}
+	local sp = {}
+	for q in pairs(block) do sp[#sp + 1] = tostring(q) end
+	table.sort(sp)
+	parts[#parts + 1] = table.concat(sp, ",")
+
+	local held = Compat.GetLogQuests and Compat.GetLogQuests() or {}
+	for _, q in ipairs(held) do
+		if not (S and S.IsQuestIgnored and S.IsQuestIgnored(q)) then
+			local s = tostring(q)
+			if Compat.IsQuestReadyForTurnIn and Compat.IsQuestReadyForTurnIn(q) then
+				s = s .. "r"
+			elseif Compat.GetQuestObjectives then
+				for _, line in ipairs(Compat.GetQuestObjectives(q) or {}) do
+					s = s .. (line.finished and "1" or "0")
+				end
+			end
+			parts[#parts + 1] = s
+		end
+	end
+	local mode = S and S.Get("planAhead")
+	if mode and mode ~= "off" then
+		local Q = Polestar and Polestar.QuestDB
+		for _, q in ipairs(Q and Q.GetAvailableQuests and Q.GetAvailableQuests() or {}) do
+			parts[#parts + 1] = "a" .. q
+		end
+	end
+	return table.concat(parts, "|")
+end
+
 local function signature(guideId, live, keys, zone)
 	local parts = { tostring(guideId), tostring(live), keys, tostring(zone) }
 	local S = ns.Settings
@@ -158,7 +211,7 @@ end
 local function restore()
 	closeLegacyClone()
 	sideStops = {}
-	active, lastSig, status = nil, nil, nil
+	active, lastSig, lastInputSig, status = nil, nil, nil, nil
 	if ns.GuidePanel then ns.GuidePanel.Clear() end
 	if ns.RefreshGuideWindow then ns.RefreshGuideWindow() end
 end
@@ -191,6 +244,11 @@ local function run()
 	local live = (E.GetLiveStep and E.GetLiveStep()) or 1
 	if live < 1 then live = 1 end
 
+	local inSig = inputSignature(g.id, live)
+	if inSig == lastInputSig then
+		return
+	end
+
 	local guideQuests = questIdsInSteps(g.steps)
 	local rawStops, _, err = planSideStops(guideQuests)
 	if err == "missing" then
@@ -200,13 +258,12 @@ local function run()
 	end
 	rawStops = rawStops or {}
 
-	-- Skip live step + While-here from this guide's later steps (not off-route).
+	-- Skip quests already on the live step (card text only).
 	local filtered = (ns.FilterWindowShown or ns.FilterLiveStep)(rawStops)
 	local zone = ns.Nodes and ns.Nodes.lastZone
 	local sig = signature(g.id, live, sideKey(filtered), zone)
+	lastInputSig = inSig
 	if sig == lastSig then
-		if active and ns.GuidePanel and ns.GuidePanel.Refresh then ns.GuidePanel.Refresh() end
-		if ns.RefreshGuideWindow then ns.RefreshGuideWindow() end
 		return
 	end
 	lastSig = sig
@@ -223,8 +280,7 @@ local function run()
 end
 
 function Integ.Request(force)
-	if force then lastSig = nil end
-	-- While-here often lands during settle; never drop that refilter.
+	if force then lastSig, lastInputSig = nil, nil end
 	if settleArmed then
 		settleAgain = true
 		if force then settleAgain = "force" end
@@ -256,10 +312,8 @@ function Integ.OnGuideChanged(guideId)
 end
 
 if Polestar and Polestar.On then
-	Polestar.On("WHILE_HERE_CHANGED", function()
-		-- While-here set changed → card must drop / regain those quests.
-		if enabled() then Integ.Request(false) end
-	end)
+	-- Not WHILE_HERE_CHANGED: cards skip the live step only; proximity churn
+	-- used to re-solve + relayout on every walk tick for no content change.
 	Polestar.On("STEP_CHANGED", function()
 		if enabled() then Integ.Request(false) end
 	end)

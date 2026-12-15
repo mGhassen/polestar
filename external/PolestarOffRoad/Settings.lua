@@ -106,6 +106,7 @@ function Settings.Init()
 	db = _G.PolestarOffRoadCharDB
 	if type(db.settings) ~= "table" then db.settings = {} end
 	if type(db.ignoredQuests) ~= "table" then db.ignoredQuests = {} end
+	if type(db.ignoredMeta) ~= "table" then db.ignoredMeta = {} end
 	-- what's-new seen is account-wide (PolestarOffRoadDB); lift old char flag once.
 	if db.whatsNewSeen and not _G.PolestarOffRoadDB.whatsNewSeen then
 		_G.PolestarOffRoadDB.whatsNewSeen = db.whatsNewSeen
@@ -127,14 +128,43 @@ function Settings.IsQuestIgnored(q)
 	return false
 end
 
-function Settings.IgnoreQuest(q, on)
+local function snapshotMeta(q, meta)
+	local Compat = Polestar and Polestar.Compat
+	local Codex = Polestar and Polestar.Codex
+	local rec = Codex and Codex.Quest and Codex.Quest(q)
+	local title = (type(meta) == "table" and meta.title)
+		or (Compat and Compat.GetQuestTitle and Compat.GetQuestTitle(q))
+		or (rec and rec.title)
+		or nil
+	local level = (type(meta) == "table" and tonumber(meta.level))
+		or (Compat and Compat.GetQuestLevel and Compat.GetQuestLevel(q))
+		or (rec and tonumber(rec.level))
+		or nil
+	local card = type(meta) == "table" and meta.card or nil
+	if not (title or level or card) then return nil end
+	return { title = title, level = level, card = card }
+end
+
+function Settings.IgnoreQuest(q, on, meta)
 	q = tonumber(q)
 	if not q then return end
 	if not db then Settings.Init() end
+	if type(db.ignoredMeta) ~= "table" then db.ignoredMeta = {} end
 	if on == false then
 		db.ignoredQuests[q] = nil
+		db.ignoredMeta[q] = nil
 	else
 		db.ignoredQuests[q] = true
+		local prev = db.ignoredMeta[q]
+		local snap = snapshotMeta(q, meta)
+		if snap then
+			-- Keep a prior card tag when this call didn't name one.
+			if prev and prev.card and not snap.card then snap.card = prev.card end
+			if prev and prev.title and not snap.title then snap.title = prev.title end
+			db.ignoredMeta[q] = snap
+		elseif not prev then
+			db.ignoredMeta[q] = { title = "#" .. q }
+		end
 	end
 end
 
@@ -151,6 +181,60 @@ function Settings.IgnoredSignature()
 	return table.concat(parts, ",")
 end
 
+-- Sorted list of hidden quests: { id, title, level, card }.
+-- cardId: only that card's hides ("side" / "dungeon"). Untagged → "side".
+function Settings.ListIgnoredQuests(cardId)
+	if not db then Settings.Init() end
+	if type(db.ignoredMeta) ~= "table" then db.ignoredMeta = {} end
+	local Compat = Polestar and Polestar.Compat
+	local Codex = Polestar and Polestar.Codex
+	local out, ids = {}, {}
+	for q in pairs(db.ignoredQuests) do
+		ids[#ids + 1] = q
+	end
+	table.sort(ids)
+	for _, q in ipairs(ids) do
+		local meta = db.ignoredMeta[q]
+		local card = (meta and meta.card) or "side"
+		if cardId and card ~= cardId then
+			-- omit
+		else
+			local rec = Codex and Codex.Quest and Codex.Quest(q)
+			local title = (meta and meta.title)
+				or (Compat and Compat.GetQuestTitle and Compat.GetQuestTitle(q))
+				or (rec and rec.title)
+				or ("#" .. q)
+			local level = (meta and tonumber(meta.level))
+				or (Compat and Compat.GetQuestLevel and Compat.GetQuestLevel(q))
+				or (rec and tonumber(rec.level))
+				or nil
+			out[#out + 1] = { id = q, title = title, level = level, card = card }
+		end
+	end
+	return out
+end
+
+function Settings.CountIgnored(cardId)
+	if not db then Settings.Init() end
+	if type(db.ignoredMeta) ~= "table" then db.ignoredMeta = {} end
+	local n = 0
+	for q in pairs(db.ignoredQuests) do
+		local card = (db.ignoredMeta[q] and db.ignoredMeta[q].card) or "side"
+		if not cardId or card == cardId then n = n + 1 end
+	end
+	return n
+end
+
+-- Snapshot for a hidden quest (nil if not ignored). Do not mutate.
+function Settings.GetIgnoredMeta(q)
+	q = tonumber(q)
+	if not q then return nil end
+	if not db then Settings.Init() end
+	if not db.ignoredQuests[q] then return nil end
+	local m = db.ignoredMeta and db.ignoredMeta[q]
+	return m and { title = m.title, level = m.level, card = m.card or "side" } or { card = "side" }
+end
+
 function Settings.ClearIgnoredQuest(q)
 	Settings.IgnoreQuest(q, false)
 end
@@ -158,6 +242,7 @@ end
 function Settings.ClearAllIgnored()
 	if not db then Settings.Init() end
 	wipe(db.ignoredQuests)
+	if type(db.ignoredMeta) == "table" then wipe(db.ignoredMeta) else db.ignoredMeta = {} end
 end
 
 function Settings.Get(key)

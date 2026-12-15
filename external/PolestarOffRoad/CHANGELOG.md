@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.3
+
+- Card X / right-click hide is reversible: skip button left of the chevron toggles **Hidden** rows; **Bring it back** (same idea as Polestar’s Unskip).
+- Route page: tick/untick stops; **Hidden from Off Road** lists Zone vs Dungeon; **Show all hidden** (`/or unskip`).
+- One ignore API with scoped replan (only the card that owns the quest); title/level/card stored per hide.
+
 ## 0.4.2
 
 - Perf: Off Road · Zone and Dungeon prep no longer re-solve / relayout on every While-you're-here proximity tick while you walk. Same cards; rebuilds stay on quest log, zone, step, guide, and settings. Identical plans skip the guide-window refresh.

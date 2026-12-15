@@ -69,9 +69,18 @@ local function visibleStops(id)
 	return #kept > 0 and kept or nil
 end
 
+local function hiddenEntries(cardId)
+	return ns.Settings.ListIgnoredQuests(cardId)
+end
+
+local function hiddenCount(cardId)
+	return ns.Settings.CountIgnored(cardId)
+end
+
 local function anyVisible()
 	for _, id in ipairs(ORDER) do
 		if visibleStops(id) then return true end
+		if hiddenCount(id) > 0 then return true end
 	end
 	return false
 end
@@ -80,8 +89,19 @@ local function anyStored()
 	for _, id in ipairs(ORDER) do
 		local c = cards[id]
 		if c and c.stops and #c.stops > 0 then return true end
+		if hiddenCount(id) > 0 then return true end
 	end
 	return false
+end
+
+local function hiddenStopFromEntry(e)
+	return {
+		quest = e.id,
+		quests = { [e.id] = true },
+		title = e.title or ("#" .. tostring(e.id)),
+		level = e.level,
+		hidden = true,
+	}
 end
 
 local function fmtDist(yards)
@@ -516,16 +536,23 @@ local function openQuestDetails(questID)
 	end)
 end
 
+local function questsOfStop(stop)
+	local qs = {}
+	for q in pairs((stop and stop.quests) or {}) do qs[q] = true end
+	if stop and stop.quest then qs[stop.quest] = true end
+	return qs
+end
+
 local function dismissStop(cardId, stop)
-	for q in pairs(stop.quests or {}) do
-		if ns.Settings then ns.Settings.IgnoreQuest(q, true) end
-	end
-	if stop.quest and ns.Settings then ns.Settings.IgnoreQuest(stop.quest, true) end
-	if cardId == "dungeon" and ns.DungeonPrep and ns.DungeonPrep.Request then
-		ns.DungeonPrep.Request(true)
-	elseif ns.Integrate and ns.Integrate.Request then
-		ns.Integrate.Request(true)
-	end
+	ns.SetQuestsOnRoute(questsOfStop(stop), false, {
+		title = stop.title,
+		level = stop.level,
+		card = cardId,
+	})
+end
+
+local function restoreStop(stop)
+	ns.SetQuestsOnRoute(questsOfStop(stop), true)
 end
 
 local function cardLimit()
@@ -593,7 +620,7 @@ end
 
 local function ensureCard(id, parent)
 	local c = cards[id]
-	if c and c.frame and c.scroll and c.frame:GetParent() == parent then return c end
+	if c and c.frame and c.scroll and c.Hidden and c.frame:GetParent() == parent then return c end
 	local Theme, W = theme(), widgets()
 	if not (Theme and W and W.Scroll and parent) then return nil end
 	local style = STYLES[id] or STYLES.side
@@ -699,6 +726,42 @@ local function ensureCard(id, parent)
 		if W2 and W2.HideTooltip then W2.HideTooltip(self) end
 	end)
 
+	-- Left of chevron: show / hide ignored tasks (same list as card X).
+	c.Hidden = CreateFrame("Button", nil, c.frame)
+	c.Hidden:SetSize(22, 22)
+	c.Hidden.tex = c.Hidden:CreateTexture(nil, "ARTWORK")
+	c.Hidden.tex:SetAllPoints()
+	local skipTex = Theme.Media and Theme.Media("skip")
+	if skipTex then c.Hidden.tex:SetTexture(skipTex) end
+	c.Hidden.tex:SetVertexColor(e.r, e.g, e.b, 1)
+	c.Hidden:SetFrameLevel(c.head:GetFrameLevel() + 2)
+	c.Hidden:SetScript("OnClick", function()
+		c.showHidden = not c.showHidden
+		if c.showHidden and isFolded(c.id) and ns.Settings then
+			local key = FOLD_KEY[c.id]
+			if key then ns.Settings.Set(key, false) end
+		end
+		if GP.Refresh then GP.Refresh() end
+	end)
+	c.Hidden:SetScript("OnEnter", function(self)
+		local W2 = widgets()
+		if not (W2 and W2.Tooltip) then return end
+		local n = hiddenCount(c.id)
+		if c.showHidden then
+			W2.Tooltip(self, "ANCHOR_TOP", "Hidden tasks", {
+				string.format("%d hidden — click to hide this list.", n),
+			})
+		else
+			W2.Tooltip(self, "ANCHOR_TOP", "Hidden tasks", {
+				string.format("%d hidden — click to show and restore.", n),
+			})
+		end
+	end)
+	c.Hidden:SetScript("OnLeave", function(self)
+		local W2 = widgets()
+		if W2 and W2.HideTooltip then W2.HideTooltip(self) end
+	end)
+
 	c.frame:SetScript("OnMouseWheel", function(_, delta)
 		local sf = c.scroll
 		if not (sf and sf:IsShown()) then return end
@@ -710,6 +773,7 @@ local function ensureCard(id, parent)
 	bindHover(c, c.frame)
 	bindHover(c, c.head)
 	bindHover(c, c.Go)
+	bindHover(c, c.Hidden)
 	bindHover(c, c.scroll)
 
 	c.rows = {}
@@ -752,16 +816,44 @@ local function row(c, i)
 	r.Dist:SetJustifyH("RIGHT")
 
 	if W and W.IconButton then
-		r.Close = W.IconButton(r, "close", 18, "Not now", function()
-			if r.stop then dismissStop(c.id, r.stop) end
+		r.Close = W.IconButton(r, "close", 18, "Hide from Off Road", function()
+			if r.stop and not r.stop.hidden then dismissStop(c.id, r.stop) end
 		end)
 	else
 		r.Close = CreateFrame("Button", nil, r)
 		r.Close:SetSize(18, 18)
 		r.Close:SetScript("OnClick", function()
-			if r.stop then dismissStop(c.id, r.stop) end
+			if r.stop and not r.stop.hidden then dismissStop(c.id, r.stop) end
 		end)
 	end
+
+	-- Same affordance as Polestar StepList's "Unskip it".
+	r.Unskip = CreateFrame("Button", nil, r)
+	r.Unskip:RegisterForClicks("LeftButtonUp")
+	if W and W.Text then
+		r.Unskip.Label = W.Text(r.Unskip, "caption", "accent")
+	else
+		r.Unskip.Label = r.Unskip:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	end
+	r.Unskip.Label:SetText("Bring it back")
+	r.Unskip.Label:SetPoint("RIGHT", r.Unskip, "RIGHT", 0, 0)
+	r.Unskip:SetSize(math.ceil((r.Unskip.Label:GetStringWidth() or 70) + 4), 16)
+	r.Unskip:SetScript("OnClick", function()
+		if r.stop and r.stop.hidden then restoreStop(r.stop) end
+	end)
+	r.Unskip:SetScript("OnEnter", function(self)
+		local W2 = widgets()
+		if W2 and W2.Color then W2.Color(self.Label, "text") end
+		if W2 and W2.Tooltip then
+			W2.Tooltip(self, "ANCHOR_TOP", "Bring it back", { "Show this quest on Off Road again." })
+		end
+	end)
+	r.Unskip:SetScript("OnLeave", function(self)
+		local W2 = widgets()
+		if W2 and W2.Color then W2.Color(self.Label, "accent") end
+		if W2 and W2.HideTooltip then W2.HideTooltip(self) end
+	end)
+	r.Unskip:Hide()
 
 	r:EnableMouse(true)
 	r:SetScript("OnMouseWheel", function(_, delta)
@@ -773,6 +865,10 @@ local function row(c, i)
 	end)
 	r:SetScript("OnClick", function(_, button)
 		if not r.stop then return end
+		if r.stop.hidden then
+			if button == "LeftButton" then restoreStop(r.stop) end
+			return
+		end
 		if button == "RightButton" then
 			dismissStop(c.id, r.stop)
 			return
@@ -789,13 +885,22 @@ local function row(c, i)
 		local W2 = widgets()
 		if not (W2 and W2.Tooltip and self.stop) then return end
 		local e = style.edge
-		local lines = {
-			rowPlain(self.stop),
-			{ "Off Road — side quest in this zone, not on this leveling step.", 0.7, 0.74, 0.92 },
-			{ "Click to point the arrow here", e.r, e.g, e.b },
-			{ "Shift-click or middle-click: open in quest log", 0.65, 0.70, 0.85 },
-			{ "Right-click: hide from Off Road", 0.65, 0.70, 0.85 },
-		}
+		local lines
+		if self.stop.hidden then
+			lines = {
+				rowPlain(self.stop),
+				{ "Hidden from Off Road.", 0.7, 0.74, 0.92 },
+				{ "Click or use Bring it back to restore.", e.r, e.g, e.b },
+			}
+		else
+			lines = {
+				rowPlain(self.stop),
+				{ "Off Road — side quest in this zone, not on this leveling step.", 0.7, 0.74, 0.92 },
+				{ "Click to point the arrow here", e.r, e.g, e.b },
+				{ "Shift-click or middle-click: open in quest log", 0.65, 0.70, 0.85 },
+				{ "Right-click / X: hide (skip button restores)", 0.65, 0.70, 0.85 },
+			}
+		end
 		W2.Tooltip(self, "ANCHOR_RIGHT", c.title or "Off Road", lines)
 	end)
 	r:SetScript("OnLeave", function(self)
@@ -808,43 +913,71 @@ local function row(c, i)
 	return r
 end
 
-local function placeHead(c, width, folded, n)
+local function placeHead(c, width, folded, n, nHidden)
 	local style = c.style or STYLES.side
+	local e = style.edge
 	c.label:SetText(c.title or "Off Road")
+	nHidden = nHidden or 0
+
 	if c.Go then
 		c.Go:ClearAllPoints()
 		c.Go:SetPoint("TOPRIGHT", c.frame, "TOPRIGHT", -(PAD - 2), folded and -4 or -6)
 		c.Go:Show()
-		local e = style.edge
 		c.Go.tex:SetVertexColor(e.r, e.g, e.b, 1)
 	end
+
+	local rightAnchor = c.Go
+	local rightReserve = 22
+	if c.Hidden then
+		if nHidden > 0 then
+			c.Hidden:ClearAllPoints()
+			c.Hidden:SetPoint("TOPRIGHT", c.Go, "TOPLEFT", -2, 0)
+			c.Hidden:Show()
+			local a = c.showHidden and 1 or 0.75
+			c.Hidden.tex:SetVertexColor(e.r, e.g, e.b, a)
+			rightAnchor = c.Hidden
+			rightReserve = 22 + 2 + 22
+		else
+			c.Hidden:Hide()
+			c.showHidden = false
+		end
+	end
+
 	c.label:ClearAllPoints()
 	c.label:SetPoint("TOPLEFT", c.frame, "TOPLEFT", PAD, folded and -8 or -9)
 	local headH
 	if folded then
 		c.sub:Hide()
-		c.count:SetText(taskLine(n))
+		local countBits = { taskLine(n) }
+		if nHidden > 0 then
+			countBits[#countBits + 1] = string.format("%d hidden", nHidden)
+		end
+		c.count:SetText(table.concat(countBits, " · "))
 		c.count:Show()
 		local countW = math.ceil((c.count:GetStringWidth() or 36) + 8)
-		c.label:SetWidth(math.max(40, width - PAD - (PAD - 2) - 22 - 6 - countW))
+		c.label:SetWidth(math.max(40, width - PAD - (PAD - 2) - rightReserve - 6 - countW))
 		c.count:ClearAllPoints()
-		c.count:SetPoint("RIGHT", c.Go, "LEFT", -4, 0)
+		c.count:SetPoint("RIGHT", rightAnchor, "LEFT", -4, 0)
 		headH = 8 + (c.label:GetStringHeight() or 12) + 8
 	else
 		c.count:Hide()
-		c.sub:SetText(c.subtitle or style.sub)
+		local sub = c.subtitle or style.sub
+		if c.showHidden and nHidden > 0 then
+			sub = string.format("Hidden · %d — click a row to restore", nHidden)
+		end
+		c.sub:SetText(sub)
 		c.sub:Show()
-		local textW = math.max(40, width - PAD - (PAD - 2) - 22 - 6)
+		local textW = math.max(40, width - PAD - (PAD - 2) - rightReserve - 6)
 		c.label:SetWidth(textW)
 		c.sub:ClearAllPoints()
 		c.sub:SetPoint("TOPLEFT", c.label, "BOTTOMLEFT", 0, -2)
 		c.sub:SetWidth(textW)
 		headH = 9 + (c.label:GetStringHeight() or 12) + 2 + (c.sub:GetStringHeight() or 11) + 6
 	end
-	if c.head and c.Go then
+	if c.head and rightAnchor then
 		c.head:ClearAllPoints()
 		c.head:SetPoint("TOPLEFT", c.frame, "TOPLEFT", 0, 0)
-		c.head:SetPoint("TOPRIGHT", c.Go, "TOPLEFT", -2, 0)
+		c.head:SetPoint("TOPRIGHT", rightAnchor, "TOPLEFT", -2, 0)
 		c.head:SetHeight(headH)
 	end
 	return headH
@@ -857,34 +990,33 @@ local function hideRows(c)
 	end
 end
 
-local function measureCard(c, width)
-	paintPanel(c)
-	local nStops = #(c.stops or {})
-	local folded = isFolded(c.id)
-	local headH = placeHead(c, width, folded, nStops)
-	if folded then
-		hideRows(c)
-		if c.scroll then c.scroll:Hide() end
-		c.frame:SetHeight(headH)
-		return headH
-	end
+local function paintStopRow(c, r, stop, width, iy)
+	r.stop = stop
+	r:Show()
+	local W = widgets()
+	local Theme = theme()
+	local hidden = stop.hidden and true or false
 
-	local iy = 0
-	local n = 0
-	for _, stop in ipairs(c.stops or {}) do
-		n = n + 1
-		local r = row(c, n)
-		r.stop = stop
-		r:Show()
+	if hidden then
+		local skipTex = Theme and Theme.Media and Theme.Media("skip")
+		if skipTex then r.Icon:SetTexture(skipTex) end
+		if W and W.Color then W.Color(r.Icon, "textMuted") end
+		r.Xp:SetText("")
+		r.Xp:Hide()
+		r.Dist:SetText("")
+		r.Dist:Hide()
+		r.Quest:SetText(paint("textMuted", quoted(stop.title) or stop.title or "Quest"))
+		r.Task:SetText("")
+		r.Task:Hide()
+		r.Note:SetText("")
+		r.Note:Hide()
+		paintAimMark(r, false)
+	else
 		local tex, verb, _, color = ns.Icons and ns.Icons.ForStop(stop)
 		if tex then r.Icon:SetTexture(tex) end
-		-- Same tint as map pins / Polestar ! ? glyphs (not muted textDim).
-		local W = widgets()
 		if W and W.Color then
 			W.Color(r.Icon, color or (ns.Icons and ns.Icons.Color and ns.Icons.Color(verb)) or "quest")
 		end
-
-		-- First row: XP (left, muted) · distance (right, muted) · close
 		local xpText = fmtXp(questXpNow(stop))
 		local distText = fmtDist(playerYardsTo(stop))
 		if xpText ~= "" then
@@ -895,8 +1027,7 @@ local function measureCard(c, width)
 			r.Xp:Hide()
 		end
 		r.Dist:SetText(distText)
-
-		-- Polestar shape: Accept/Turn in "Quest" · from/at NPC (first detail) · note
+		r.Dist:Show()
 		local main, detail, note = rowCopy(stop)
 		r.Quest:SetText(main or paint("quest", quoted(stop.title) or stop.title or "Quest"))
 		if detail then
@@ -913,71 +1044,112 @@ local function measureCard(c, width)
 			r.Note:SetText("")
 			r.Note:Hide()
 		end
-
-		local closeR = PAD - 4 + 9
-		r.Close:ClearAllPoints()
-		r.Close:SetPoint("CENTER", r, "TOPRIGHT", -closeR, -10)
-		r.Dist:ClearAllPoints()
-		r.Dist:SetPoint("RIGHT", r.Close, "LEFT", -4, 0)
-		r.Icon:ClearAllPoints()
-		r.Icon:SetPoint("CENTER", r, "TOPLEFT", PAD + ICON / 2, -10)
-		r.Xp:ClearAllPoints()
-		r.Xp:SetPoint("LEFT", r, "TOPLEFT", TEXT_X, -10)
 		paintAimMark(r, aimedStop == stop)
+	end
 
-		local textW = math.max(40, width - TEXT_X - (PAD - 4))
-		local metaH = 12
-		local y = 4 + metaH + 2
+	local closeR = PAD - 4 + 9
+	r.Close:ClearAllPoints()
+	r.Close:SetPoint("CENTER", r, "TOPRIGHT", -closeR, -10)
+	r.Close:SetShown(not hidden)
+	if r.Unskip then
+		r.Unskip:ClearAllPoints()
+		r.Unskip:SetPoint("TOPRIGHT", r, "TOPRIGHT", -(PAD - 4), -8)
+		r.Unskip:SetShown(hidden)
+	end
+	r.Dist:ClearAllPoints()
+	if not hidden then
+		r.Dist:SetPoint("RIGHT", r.Close, "LEFT", -4, 0)
+	end
+	r.Icon:ClearAllPoints()
+	r.Icon:SetPoint("CENTER", r, "TOPLEFT", PAD + ICON / 2, -10)
+	r.Xp:ClearAllPoints()
+	r.Xp:SetPoint("LEFT", r, "TOPLEFT", TEXT_X, -10)
 
-		r.Quest:ClearAllPoints()
-		r.Quest:SetPoint("TOPLEFT", r, "TOPLEFT", TEXT_X, -y)
-		r.Quest:SetWidth(textW)
-		local qh = math.max(14, r.Quest:GetStringHeight() or 14)
-		y = y + qh
+	local rightPad = hidden and ((r.Unskip and r.Unskip:GetWidth() or 70) + 12) or (PAD - 4)
+	local textW = math.max(40, width - TEXT_X - rightPad)
+	local metaH = hidden and 0 or 12
+	local y = 4 + metaH + (hidden and 0 or 2)
 
-		-- NPC line directly under the verb (Polestar GoalDetail), not at the bottom.
-		if detail then
-			r.Task:ClearAllPoints()
-			r.Task:SetPoint("TOPLEFT", r, "TOPLEFT", TEXT_X, -y - 2)
-			r.Task:SetWidth(textW)
-			y = y + 2 + math.max(12, r.Task:GetStringHeight() or 12)
+	r.Quest:ClearAllPoints()
+	r.Quest:SetPoint("TOPLEFT", r, "TOPLEFT", TEXT_X, -y)
+	r.Quest:SetWidth(textW)
+	local qh = math.max(14, r.Quest:GetStringHeight() or 14)
+	y = y + qh
+
+	if r.Task:IsShown() then
+		r.Task:ClearAllPoints()
+		r.Task:SetPoint("TOPLEFT", r, "TOPLEFT", TEXT_X, -y - 2)
+		r.Task:SetWidth(textW)
+		y = y + 2 + math.max(12, r.Task:GetStringHeight() or 12)
+	end
+	if r.Note:IsShown() then
+		r.Note:ClearAllPoints()
+		r.Note:SetPoint("TOPLEFT", r, "TOPLEFT", TEXT_X, -y - 1)
+		r.Note:SetWidth(textW)
+		y = y + 1 + math.max(11, r.Note:GetStringHeight() or 11)
+	end
+
+	local rh = y + 6
+	r:ClearAllPoints()
+	r:SetPoint("TOPLEFT", c.body, "TOPLEFT", 0, -iy)
+	r:SetSize(width, rh)
+	return rh
+end
+
+local function measureCard(c, width)
+	paintPanel(c)
+	local nStops = #(c.stops or {})
+	local hiddenList = hiddenEntries(c.id)
+	local nHidden = #hiddenList
+	local folded = isFolded(c.id)
+	local headH = placeHead(c, width, folded, nStops, nHidden)
+	if folded then
+		hideRows(c)
+		if c.scroll then c.scroll:Hide() end
+		c.frame:SetHeight(headH)
+		return headH
+	end
+
+	local iy = 0
+	local n = 0
+	for _, stop in ipairs(c.stops or {}) do
+		n = n + 1
+		iy = iy + paintStopRow(c, row(c, n), stop, width, iy)
+	end
+	if c.showHidden then
+		for _, entry in ipairs(hiddenList) do
+			n = n + 1
+			iy = iy + paintStopRow(c, row(c, n), hiddenStopFromEntry(entry), width, iy)
 		end
-		if note then
-			r.Note:ClearAllPoints()
-			r.Note:SetPoint("TOPLEFT", r, "TOPLEFT", TEXT_X, -y - 1)
-			r.Note:SetWidth(textW)
-			y = y + 1 + math.max(11, r.Note:GetStringHeight() or 11)
-		end
-
-		local rh = y + 6
-		r:ClearAllPoints()
-		r:SetPoint("TOPLEFT", c.body, "TOPLEFT", 0, -iy)
-		r:SetSize(width, rh)
-		iy = iy + rh
 	end
 	for i = n + 1, #(c.rows or {}) do
 		c.rows[i]:Hide()
 		c.rows[i].stop = nil
 	end
 
-	local contentH = math.max(1, iy + 4)
+	-- Active empty + hidden collapsed: short body so the skip button stays usable.
+	local contentH = math.max(n > 0 and (iy + 4) or 1, 1)
 	local room = cardLimit() - headH
 	if room < 28 then room = 28 end
 	local viewH = math.min(contentH, room)
-	local h = headH + viewH
-	c.frame:SetHeight(h)
+	local h = headH + (n > 0 and viewH or 0)
+	c.frame:SetHeight(math.max(h, headH))
 	if c.scroll then
-		c.scroll:Show()
-		c.scroll:ClearAllPoints()
-		c.scroll:SetPoint("TOPLEFT", c.frame, "TOPLEFT", 0, -headH)
-		c.scroll:SetPoint("TOPRIGHT", c.frame, "TOPRIGHT", 0, -headH)
-		c.scroll:SetHeight(viewH)
-		c.body:SetWidth(width)
-		local W = widgets()
-		if W and W.SetScrollContent then W.SetScrollContent(c.scroll, contentH, viewH) end
-		syncBar(c)
+		if n > 0 then
+			c.scroll:Show()
+			c.scroll:ClearAllPoints()
+			c.scroll:SetPoint("TOPLEFT", c.frame, "TOPLEFT", 0, -headH)
+			c.scroll:SetPoint("TOPRIGHT", c.frame, "TOPRIGHT", 0, -headH)
+			c.scroll:SetHeight(viewH)
+			c.body:SetWidth(width)
+			local W = widgets()
+			if W and W.SetScrollContent then W.SetScrollContent(c.scroll, contentH, viewH) end
+			syncBar(c)
+		else
+			c.scroll:Hide()
+		end
 	end
-	return h
+	return c.frame:GetHeight()
 end
 
 local function hideAllCards()
@@ -1008,13 +1180,25 @@ local function layoutChain(parts, width)
 
 	for _, id in ipairs(ORDER) do
 		local stops = visibleStops(id)
+		local nHidden = hiddenCount(id)
 		local data = cards[id]
-		if stops and data then
+		if (stops or nHidden > 0) then
+			-- Shell card when everything was hidden (Integrate cleared active stops).
+			if not data then
+				data = {
+					id = id,
+					title = (STYLES[id] and id == "dungeon") and "Off Road · Dungeon prep" or "Off Road · Zone",
+					subtitle = STYLES[id] and STYLES[id].sub,
+					stops = {},
+					rows = {},
+				}
+				cards[id] = data
+			end
 			local c = ensureCard(id, body)
 			if c then
-				c.title = data.title
-				c.subtitle = data.subtitle
-				c.stops = stops
+				c.title = data.title or c.title
+				c.subtitle = data.subtitle or (STYLES[id] and STYLES[id].sub)
+				c.stops = stops or {}
 				local h = measureCard(c, width)
 				c.frame:ClearAllPoints()
 				c.frame:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, -gap)

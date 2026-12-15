@@ -280,24 +280,96 @@ local function pruneStops(quests)
 	if ns.Map and ns.Map.IsActive and ns.Map.IsActive() then ns.Map.Refresh() end
 end
 
-local function ignoreAndReplan(quests)
-	local any
-	for q in pairs(quests or {}) do
-		ns.Settings.IgnoreQuest(q, true)
-		any = true
+-- touch: { side?, dungeon?, route? } — only replan what this change owns.
+local function refreshAfterIgnore(touch)
+	touch = touch or { side = true, dungeon = true, route = true }
+	if touch.route ~= false then
+		if ns.Route.IsOpen and ns.Route.IsOpen() then
+			ns.Route.PlanNow()
+		elseif ns.Route.PlanPreview then
+			ns.Route.PlanPreview(true)
+		end
 	end
-	if not any then return end
-	pruneStops(quests)
-	ns.Route.PlanNow()
+	if touch.side and ns.Integrate and ns.Integrate.Request then
+		ns.Integrate.Request(true)
+	end
+	if touch.dungeon and ns.DungeonPrep and ns.DungeonPrep.Request then
+		ns.DungeonPrep.Request(true)
+	end
+	if ns.GuidePanel and ns.GuidePanel.Refresh then ns.GuidePanel.Refresh() end
+	-- Hub list must update before async PlanPreview finishes.
+	if ns.Page and ns.Page.RefreshIfVisible then ns.Page.RefreshIfVisible() end
+end
+
+local function questSet(quests)
+	local set = {}
+	for k, v in pairs(quests or {}) do
+		local q
+		if type(k) == "number" and v == true then
+			q = k
+		else
+			q = tonumber(v) or tonumber(k)
+		end
+		q = tonumber(q)
+		if q then set[q] = true end
+	end
+	return set
+end
+
+-- on = true → back on the route/card; false → hide (same as card X / Skip).
+-- meta (optional): { title, level, card = "side"|"dungeon" } when hiding.
+-- opts.unknownSource: engine skip / tick with no card — refresh both cards.
+function ns.SetQuestsOnRoute(quests, on, meta, opts)
+	local set = questSet(quests)
+	if not next(set) then return end
+
+	local touch = { side = false, dungeon = false, route = true }
+	local unknown = opts and opts.unknownSource
+
+	for q in pairs(set) do
+		if on then
+			local m = ns.Settings.GetIgnoredMeta and ns.Settings.GetIgnoredMeta(q)
+			local card = (m and m.card) or "side"
+			touch[card] = true
+			ns.Settings.IgnoreQuest(q, false)
+		else
+			local card = (meta and meta.card) or "side"
+			touch[card] = true
+			if unknown or not (meta and meta.card) then
+				touch.side, touch.dungeon = true, true
+			end
+			ns.Settings.IgnoreQuest(q, true, meta)
+		end
+	end
+
+	if not on then pruneStops(set) end
+	refreshAfterIgnore(touch)
+end
+
+function ns.SetQuestOnRoute(q, on, meta, opts)
+	q = tonumber(q)
+	if not q then return end
+	ns.SetQuestsOnRoute({ [q] = true }, on, meta, opts)
+end
+
+function ns.ClearIgnoredQuests()
+	local touch = { side = false, dungeon = false, route = true }
+	for _, e in ipairs(ns.Settings.ListIgnoredQuests() or {}) do
+		if e.card == "dungeon" then touch.dungeon = true else touch.side = true end
+	end
+	if not (touch.side or touch.dungeon) then
+		touch.side, touch.dungeon = true, true
+	end
+	ns.Settings.ClearAllIgnored()
+	refreshAfterIgnore(touch)
+end
+
+local function ignoreAndReplan(quests)
+	ns.SetQuestsOnRoute(quests, false, nil, { unknownSource = true })
 end
 
 local function restoreAndReplan(quests)
-	local any
-	for q in pairs(quests or {}) do
-		ns.Settings.IgnoreQuest(q, false)
-		any = true
-	end
-	if any and ns.Route.IsOpen and ns.Route.IsOpen() then ns.Route.PlanNow() end
+	ns.SetQuestsOnRoute(quests, true)
 end
 
 local function questsForGoal(guideId, stepIndex, goalIndex)
@@ -398,8 +470,7 @@ SlashCmdList.POLESTAROFFROAD = function(msg)
 		return
 	end
 	if msg == "unskip" then
-		ns.Settings.ClearAllIgnored()
-		ns.Route.PlanNow()
+		ns.ClearIgnoredQuests()
 		ns.Print("Cleared skipped quests from the route — replanning.")
 		return
 	end

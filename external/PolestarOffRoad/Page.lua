@@ -17,9 +17,9 @@ local W = Polestar and Polestar.Widgets
 
 local hub, root, routePane, scroll, body
 local status, emptyTitle, emptyNote, foot
-local btnStart, btnStop, btnReplan
+local btnStart, btnStop, btnReplan, btnClearHidden
 local zoneRow
-local rows = {}
+local rows, hiddenRows = {}, {}
 local sectionRegistered
 local tab = "about" -- "about" | "route" | "settings"
 local TABS = { about = true, route = true, settings = true }
@@ -186,11 +186,33 @@ end
 
 local ICON = 18
 
+local function toggleStopOnRoute(stop, on)
+	local qs = {}
+	for q in pairs((stop and stop.quests) or {}) do qs[q] = true end
+	local q = questIdOf(stop)
+	if q then qs[q] = true end
+	if not next(qs) then return end
+	-- Route list is the Off Road guide plan (zone / side), not dungeon prep.
+	ns.SetQuestsOnRoute(qs, on, on and nil or {
+		title = stop.title,
+		level = stop.level,
+		card = "side",
+	})
+	-- Repaint comes from Route.OnPlan / ReplaceStops notify.
+end
+
 local function row(i)
 	local r = rows[i]
 	if r then return r end
 	r = CreateFrame("Frame", nil, body)
 	r:SetHeight(ROW_H)
+	if W.Checkbox then
+		r.Check = W.Checkbox(r, function(self)
+			local on = self:GetChecked() and true or false
+			if r.stop then toggleStopOnRoute(r.stop, on) end
+		end)
+		r.Check:SetSize(18, 18)
+	end
 	r.Num = W.Text(r, "number", "textMuted")
 	r.Num:SetWidth(28)
 	r.Icon = r:CreateTexture(nil, "ARTWORK")
@@ -217,10 +239,42 @@ local function row(i)
 	return r
 end
 
+local function hiddenRow(i)
+	local r = hiddenRows[i]
+	if r then return r end
+	r = CreateFrame("Frame", nil, body)
+	r:SetHeight(36)
+	if W.Checkbox then
+		r.Check = W.Checkbox(r, function(self)
+			local q = r.questId
+			if not q then return end
+			-- Checked = on route. Restore uses stored card tag in ignoredMeta.
+			ns.SetQuestOnRoute(q, self:GetChecked() and true or false)
+		end)
+		r.Check:SetSize(18, 18)
+	end
+	r.Title = W.Text(r, "label", "textMuted")
+	r.Title:SetJustifyH("LEFT")
+	r.Title:SetWordWrap(false)
+	r.Level = W.Text(r, "caption", "textDim")
+	r.Level:SetWidth(36)
+	r.Card = W.Text(r, "caption", "textDim")
+	r.Card:SetJustifyH("RIGHT")
+	hiddenRows[i] = r
+	return r
+end
+
 local function paintRow(r, i, stop, width)
 	r:SetWidth(width)
+	r.stop = stop
+	if r.Check then
+		r.Check:ClearAllPoints()
+		r.Check:SetPoint("TOPLEFT", r, "TOPLEFT", 0, -8)
+		r.Check:SetChecked(true)
+		r.Check:Show()
+	end
 	r.Num:ClearAllPoints()
-	r.Num:SetPoint("TOPLEFT", r, "TOPLEFT", 0, -8)
+	r.Num:SetPoint("TOPLEFT", r, "TOPLEFT", r.Check and 24 or 0, -8)
 	r.Num:SetText(tostring(i))
 
 	local tex, verb, _, color = ns.Icons and ns.Icons.ForStop(stop)
@@ -470,11 +524,75 @@ local function renderRoute()
 		body.psRouteHead:Hide()
 	end
 
-	for i = n + 1, #rows do rows[i]:Hide() end
+	for i = n + 1, #rows do
+		rows[i]:Hide()
+		rows[i].stop = nil
+	end
+
+	local hidden = (not err) and ns.Settings and ns.Settings.ListIgnoredQuests and ns.Settings.ListIgnoredQuests() or {}
+	local hn = 0
+	if #hidden > 0 then
+		if not rawget(body, "psHiddenHead") then
+			body.psHiddenHead = W.SectionHeader(body, { plain = true })
+		end
+		local hh = body.psHiddenHead
+		hh.Text:SetText("Hidden from Off Road")
+		hh.Count:SetText(#hidden .. (#hidden == 1 and " quest" or " quests"))
+		hh.Count:Show()
+		hh:ClearAllPoints()
+		hh:SetPoint("TOPLEFT", body, "TOPLEFT", PAD, -y - 8)
+		hh:SetWidth(contentW)
+		hh:Show()
+		y = y + 8 + hh:GetHeight() + 4
+
+		for i, entry in ipairs(hidden) do
+			local r = hiddenRow(i)
+			r.questId = entry.id
+			r:ClearAllPoints()
+			r:SetPoint("TOPLEFT", body, "TOPLEFT", PAD, -y)
+			r:SetWidth(contentW)
+			if r.Check then
+				r.Check:ClearAllPoints()
+				r.Check:SetPoint("LEFT", r, "LEFT", 0, 0)
+				r.Check:SetChecked(false)
+				r.Check:Show()
+			end
+			r.Level:ClearAllPoints()
+			r.Level:SetPoint("LEFT", r.Check or r, r.Check and "RIGHT" or "LEFT", r.Check and 8 or 0, 0)
+			r.Level:SetText(entry.level and ("[" .. tostring(entry.level) .. "]") or "")
+			local cardLabel = entry.card == "dungeon" and "Dungeon" or "Zone"
+			r.Card:ClearAllPoints()
+			r.Card:SetPoint("RIGHT", r, "RIGHT", -4, 0)
+			r.Card:SetText(paint("textDim", cardLabel))
+			local cardW = (r.Card:GetStringWidth() or 40) + 8
+			r.Title:ClearAllPoints()
+			r.Title:SetPoint("LEFT", r.Level, "RIGHT", 6, 0)
+			r.Title:SetPoint("RIGHT", r, "RIGHT", -cardW, 0)
+			r.Title:SetText(entry.title or ("#" .. tostring(entry.id)))
+			r:Show()
+			y = y + (r:GetHeight() or 36)
+			hn = i
+		end
+
+		if btnClearHidden then
+			btnClearHidden:ClearAllPoints()
+			btnClearHidden:SetPoint("TOPLEFT", body, "TOPLEFT", PAD, -y - 8)
+			btnClearHidden:Show()
+			y = y + 8 + (btnClearHidden:GetHeight() or 28)
+		end
+	else
+		if rawget(body, "psHiddenHead") then body.psHiddenHead:Hide() end
+		if btnClearHidden then btnClearHidden:Hide() end
+	end
+	for i = hn + 1, #hiddenRows do
+		hiddenRows[i]:Hide()
+		hiddenRows[i].questId = nil
+	end
 
 	foot:ClearAllPoints()
 	foot:SetPoint("TOPLEFT", body, "TOPLEFT", PAD, -y - 12)
 	foot:SetWidth(contentW)
+	foot:SetText("Untick hides a stop (same as card X). Restore here, or with the skip button on the Off Road card.")
 	foot:Show()
 	y = y + 12 + foot:GetStringHeight() + 24
 
@@ -516,6 +634,11 @@ function Page.Build(parent, shell)
 	btnReplan = W.Button(body, "Replan", function()
 		ns.Route.PlanPreview(true)
 	end, { ghost = true })
+
+	btnClearHidden = W.Button(body, "Show all hidden", function()
+		ns.ClearIgnoredQuests()
+	end, { ghost = true })
+	btnClearHidden:Hide()
 
 	emptyTitle = W.Text(body, "display", "text")
 	emptyNote = W.Text(body, "note", "textDim")
@@ -596,6 +719,10 @@ local function refreshIfVisible()
 	elseif root and root:IsVisible() and tab == "route" then
 		Page.Render()
 	end
+end
+
+function Page.RefreshIfVisible()
+	refreshIfVisible()
 end
 
 function Page.Register()

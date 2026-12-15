@@ -39,6 +39,10 @@ local job
 local sliceStarted
 local budget = MAX_BUDGET
 
+-- Forward-declared: ReplaceStops / early Route.* close over this (Lua 5.1
+-- would otherwise call a nil global when skip fires before local notify).
+local notify
+
 function Route.QuestIds()
 	return questIds
 end
@@ -83,7 +87,7 @@ function Route.OnPlan(fn)
 	if type(fn) == "function" then listeners[#listeners + 1] = fn end
 end
 
-local function notify()
+function notify()
 	for _, fn in ipairs(listeners) do
 		pcall(fn, stops, lastError)
 	end

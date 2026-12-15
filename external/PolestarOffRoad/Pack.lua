@@ -97,12 +97,7 @@ local function onTaxi()
 end
 
 local function mapIsWide(map)
-	if not map then return true end
-	local C = Polestar and Polestar.Compat
-	if C and C.IsWideMap then return C.IsWideMap(map) and true or false end
-	local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(map)
-	local t = info and info.mapType
-	return type(t) == "number" and t < 3
+	return ns.IsWideMap(map)
 end
 
 local function refreshPlans(force)

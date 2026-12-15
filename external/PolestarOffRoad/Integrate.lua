@@ -183,11 +183,10 @@ local function closeLegacyClone()
 end
 
 local function zoneLabel()
-	if ns.Nodes and ns.Nodes.ZoneName then
-		return ns.Nodes.ZoneName(ns.Nodes.lastZone)
+	local map = (ns.Nodes and ns.Nodes.lastZone) or (ns.PlayerRegion and ns.PlayerRegion())
+	if ns.Nodes and ns.Nodes.ZoneName and map then
+		return ns.Nodes.ZoneName(map)
 	end
-	local from = Polestar and Polestar.PlayerPoint and Polestar.PlayerPoint()
-	local map = from and from.map
 	local UI = Polestar and Polestar.UI
 	if map and UI and UI.MapName then return UI.MapName(map) end
 	return nil

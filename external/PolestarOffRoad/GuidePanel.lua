@@ -4,11 +4,14 @@
 
 	Polestar has no pack card API. We use Skin hooks guidePlace + guideLayout:
 	  - claim after/along/upnext/party/xp so we can sit under "here"
-	  - anchor our card to here (or the step card), chain claimed parts under us
+	  - anchor our card to here, else Journey (non-compact), else the step
+	    card; chain claimed parts under us
 	  - return height so the window grows
 
 	Must NOT use absolute body-y alone: fitGoals repositions "here" afterward
 	and leaves absolute children in a hole / clipped (empty space bug).
+	Must NOT prefer the step card over Journey: non-compact puts Journey
+	under the step, and anchoring to the card stacks us on top of it.
 ]]
 
 local ADDON, ns = ...
@@ -204,71 +207,63 @@ local function goalProgress(g)
 	return "|c" .. h .. string.format("%d/%d", o.numFulfilled or 0, o.numRequired) .. "|r"
 end
 
--- Polestar Engine wording: main = Accept/Turn in "Quest"; detail = from/at NPC.
--- -> main, detail (detail is the NPC line — first info under the verb).
-local function linesFromGoal(stop, g)
-	if type(g) ~= "table" then return nil, nil end
+-- Task line only — quest title is always the Quest row above.
+local function taskFromGoal(stop, g)
+	if type(g) ~= "table" then return nil end
 	local t = g.t
-	local title = questTitleOf(stop, g)
 	local who = npcOf(stop, g)
 	local item = g.itemName
 	local target = g.target
 
 	if t == "accept" then
-		return "Accept " .. paint("quest", quoted(title) or title),
-			who and ("from " .. paint("npc", who)) or nil
+		return who and ("Accept from " .. paint("npc", who)) or "Accept"
 	end
 	if t == "turnin" then
-		local verb = g.direct and "Hand in " or "Turn in "
-		return verb .. paint("quest", quoted(title) or title),
-			who and ("at " .. paint("npc", who)) or nil
+		local verb = g.direct and "Hand in" or "Turn in"
+		return who and (verb .. " at " .. paint("npc", who)) or verb
 	end
 	if t == "talk" then
-		return "Talk to " .. paint("npc", who or target or "NPC"), nil
+		return "Talk to " .. paint("npc", who or target or "NPC")
 	end
 	if t == "collect" then
 		local line = "Collect " .. (item and paint("item", item) or target and paint("item", target) or "item")
 		local prog = goalProgress(g)
-		return prog and (line .. "  " .. prog) or line, nil
+		return prog and (line .. "  " .. prog) or line
 	end
 	if t == "kill" then
 		local name = target or who or "enemy"
 		local line = (g.tame and "Tame " or "Kill ") .. paint("npc", name)
 		local prog = goalProgress(g)
-		return prog and (line .. "  " .. prog) or line, nil
+		return prog and (line .. "  " .. prog) or line
 	end
 	if t == "interact" then
-		return "Click " .. paint("object", g.objName or target or "object"), nil
+		return "Click " .. paint("object", g.objName or target or "object")
 	end
 	if t == "use" then
-		return "Use " .. paint("item", item or "item"), nil
+		return "Use " .. paint("item", item or "item")
 	end
 	if t == "complete" then
-		return "Complete " .. paint("quest", quoted(title) or title), nil
+		return "Complete"
 	end
-	if type(g.text) == "string" and g.text ~= "" then return g.text, who and paint("npc", who) or nil end
-	return nil, nil
+	if type(g.text) == "string" and g.text ~= "" then return g.text end
+	return nil
 end
 
-local function linesFromKind(stop)
+local function taskFromKind(stop)
 	local kind = stop.kind
-	local title = questTitleOf(stop)
 	local who = npcOf(stop)
 	if kind == "turnin" then
-		return "Turn in " .. paint("quest", quoted(title) or title),
-			who and ("at " .. paint("npc", who)) or nil
+		return who and ("Turn in at " .. paint("npc", who)) or "Turn in"
 	end
 	if kind == "pickup" or kind == "accept" then
-		return "Accept " .. paint("quest", quoted(title) or title),
-			who and ("from " .. paint("npc", who)) or nil
+		return who and ("Accept from " .. paint("npc", who)) or "Accept"
 	end
 	if kind == "series" then
-		return "Start " .. paint("quest", quoted(title) or title),
-			who and ("from " .. paint("npc", who)) or nil
+		return who and ("Start from " .. paint("npc", who)) or "Start"
 	end
 	if stop.goalType == "collect" or stop.goalType == "kill" or stop.goalType == "talk"
 		or stop.goalType == "interact" or stop.goalType == "use" then
-		return linesFromGoal(stop, {
+		return taskFromGoal(stop, {
 			t = stop.goalType,
 			npcName = who,
 			itemName = stop.goalType == "collect" and stop.detail or nil,
@@ -277,26 +272,27 @@ local function linesFromKind(stop)
 			title = stop.title,
 		})
 	end
-	return paint("quest", quoted(title) or title), who and paint("npc", who) or nil
+	return who and paint("npc", who) or nil
 end
 
--- -> main, detail (NPC / from-at line), note (dungeon / extra — never the NPC)
+-- -> quest title, task line(s), note (dungeon / extra)
 local function rowCopy(stop)
-	local mains, details = {}, {}
+	local title = questTitleOf(stop)
+	local titleLine = paint("quest", quoted(title) or title or "Quest")
+
+	local tasks = {}
 	local goals = stop.goals
 	if goals and #goals > 0 then
 		for _, g in ipairs(goals) do
 			if g and g.t and g.t ~= "goto" and g.t ~= "note" then
-				local main, detail = linesFromGoal(stop, g)
-				if main then mains[#mains + 1] = main end
-				if detail then details[#details + 1] = detail end
+				local task = taskFromGoal(stop, g)
+				if task then tasks[#tasks + 1] = task end
 			end
 		end
 	end
-	if #mains == 0 then
-		local main, detail = linesFromKind(stop)
-		if main then mains[1] = main end
-		if detail then details[1] = detail end
+	if #tasks == 0 then
+		local task = taskFromKind(stop)
+		if task then tasks[1] = task end
 	end
 
 	local noteParts = {}
@@ -307,8 +303,8 @@ local function rowCopy(stop)
 		noteParts[#noteParts + 1] = stop.dungeon
 	end
 
-	return #mains > 0 and table.concat(mains, "\n") or nil,
-		#details > 0 and table.concat(details, "\n") or nil,
+	return titleLine,
+		#tasks > 0 and table.concat(tasks, "\n") or nil,
 		#noteParts > 0 and table.concat(noteParts, " · ") or nil
 end
 
@@ -1029,6 +1025,7 @@ local function paintStopRow(c, r, stop, width, iy)
 		r.Dist:SetText(distText)
 		r.Dist:Show()
 		local main, detail, note = rowCopy(stop)
+		-- Quest name on top; task (Collect / Accept from / …) under it.
 		r.Quest:SetText(main or paint("quest", quoted(stop.title) or stop.title or "Quest"))
 		if detail then
 			r.Task:SetText(detail)
@@ -1158,53 +1155,73 @@ local function hideAllCards()
 	end
 end
 
--- Chain: anchor → cards → claimed stack. Anchored to here/card so fitGoals
--- moving "here" keeps us glued. -> height added under the anchor.
-local function layoutChain(parts, width)
-	hideAllCards()
-	if not (parts and parts.body) or not anyVisible() then
-		wipe(held)
-		return 0
+local function floating()
+	return ns.CardWindow and ns.CardWindow.Floating and ns.CardWindow.Floating()
+end
+
+local function shellData(id)
+	local data = cards[id]
+	if data then return data end
+	data = {
+		id = id,
+		title = (STYLES[id] and id == "dungeon") and "Off Road · Dungeon prep" or "Off Road · Zone",
+		subtitle = STYLES[id] and STYLES[id].sub,
+		stops = {},
+		rows = {},
+	}
+	cards[id] = data
+	return data
+end
+
+local function trackFonts(host, c)
+	if not (host and c) then return end
+	local titles, bodies = host.psTitles, host.psBodies
+	if titles then
+		if c.label then titles[#titles + 1] = c.label end
+		if c.count then titles[#titles + 1] = c.count end
 	end
+	if bodies then
+		if c.sub then bodies[#bodies + 1] = c.sub end
+		for _, r in ipairs(c.rows or {}) do
+			if r.Quest then bodies[#bodies + 1] = r.Quest end
+			if r.Task then bodies[#bodies + 1] = r.Task end
+			if r.Note then bodies[#bodies + 1] = r.Note end
+			if r.Xp then bodies[#bodies + 1] = r.Xp end
+			if r.Dist then bodies[#bodies + 1] = r.Dist end
+		end
+	end
+end
 
-	local body = parts.body
-	local here = parts.here
-	local card = parts.card
-	local anchor = (here and here:IsShown()) and here
-		or (card and card:IsShown()) and card
-		or body
-
-	local prev = anchor
+-- Stack cards under anchorFrame (a guide part or a floating host body).
+-- ids: which cards; claimStack: re-hang claimed after/along/… (guide only).
+-- host: optional floating window (font tracking). -> height added
+local function stackCards(parent, width, anchorFrame, ids, claimStack, host)
+	local prev = anchorFrame or parent
 	local added = 0
-	local gap = 4
+	local gap = anchorFrame and 4 or 0
 
-	for _, id in ipairs(ORDER) do
+	for _, id in ipairs(ids or ORDER) do
 		local stops = visibleStops(id)
 		local nHidden = hiddenCount(id)
-		local data = cards[id]
-		if (stops or nHidden > 0) then
-			-- Shell card when everything was hidden (Integrate cleared active stops).
-			if not data then
-				data = {
-					id = id,
-					title = (STYLES[id] and id == "dungeon") and "Off Road · Dungeon prep" or "Off Road · Zone",
-					subtitle = STYLES[id] and STYLES[id].sub,
-					stops = {},
-					rows = {},
-				}
-				cards[id] = data
-			end
-			local c = ensureCard(id, body)
+		if stops or nHidden > 0 then
+			local data = shellData(id)
+			local c = ensureCard(id, parent)
 			if c then
 				c.title = data.title or c.title
 				c.subtitle = data.subtitle or (STYLES[id] and STYLES[id].sub)
 				c.stops = stops or {}
 				local h = measureCard(c, width)
 				c.frame:ClearAllPoints()
-				c.frame:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, -gap)
-				c.frame:SetPoint("TOPRIGHT", prev, "BOTTOMRIGHT", 0, -gap)
+				if added == 0 and not anchorFrame then
+					c.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, 0)
+					c.frame:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, 0)
+				else
+					c.frame:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, -gap)
+					c.frame:SetPoint("TOPRIGHT", prev, "BOTTOMRIGHT", 0, -gap)
+				end
 				c.frame:Show()
 				c.body:Show()
+				trackFonts(host, c)
 				prev = c.frame
 				added = added + gap + h
 				gap = 6
@@ -1212,23 +1229,73 @@ local function layoutChain(parts, width)
 		end
 	end
 
-	-- Claimed Polestar parts hang under our last card (or under here if no card).
-	for _, name in ipairs(STACK) do
-		local it = held[name]
-		local f = it and it.frame
-		if f and f:IsShown() then
-			local h = it.h or f:GetHeight() or 0
-			f:ClearAllPoints()
-			f:SetParent(body)
-			f:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", f.psInset or 0, -gap)
-			f:SetPoint("TOPRIGHT", prev, "BOTTOMRIGHT", 0, -gap)
-			prev = f
-			added = added + gap + h
-			gap = 0
+	if claimStack then
+		for _, name in ipairs(STACK) do
+			local it = held[name]
+			local f = it and it.frame
+			if f and f:IsShown() then
+				local h = it.h or f:GetHeight() or 0
+				f:ClearAllPoints()
+				f:SetParent(parent)
+				f:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", f.psInset or 0, -gap)
+				f:SetPoint("TOPRIGHT", prev, "BOTTOMRIGHT", 0, -gap)
+				prev = f
+				added = added + gap + h
+				gap = 0
+			end
 		end
 	end
 	wipe(held)
 	return added
+end
+
+-- Floating window body: cards only, no guide-part claims. -> height
+function GP.LayoutHost(parent, width, ids, host)
+	if not parent then return 0 end
+	-- Hide cards that are not in this host so a switch one↔two does not leave strays.
+	local want = {}
+	for _, id in ipairs(ids or {}) do want[id] = true end
+	for _, id in ipairs(ORDER) do
+		if not want[id] and cards[id] and cards[id].frame and cards[id].frame:GetParent() == parent then
+			cards[id].frame:Hide()
+		end
+	end
+	if not anyVisible() then return 0 end
+	local has
+	for _, id in ipairs(ids or {}) do
+		if visibleStops(id) or hiddenCount(id) > 0 then has = true break end
+	end
+	if not has then return 0 end
+	return stackCards(parent, width, nil, ids, false, host)
+end
+
+-- Chain: anchor → cards → claimed stack. Anchored to here (or Journey, or
+-- the step card) so fitGoals moving "here" keeps us glued. In non-compact,
+-- Journey sits under the step; without "here" we must hang under Journey
+-- or we paint on top of it and eat its clicks.
+-- -> height added under the anchor.
+local function layoutChain(parts, width)
+	hideAllCards()
+	if floating() then
+		wipe(held)
+		if ns.CardWindow and ns.CardWindow.Sync then ns.CardWindow.Sync() end
+		return 0
+	end
+	if not (parts and parts.body) or not anyVisible() then
+		wipe(held)
+		return 0
+	end
+
+	local body = parts.body
+	local here = parts.here
+	local journey = parts.journey
+	local card = parts.card
+	local anchor = (here and here:IsShown()) and here
+		or (journey and journey:IsShown()) and journey
+		or (card and card:IsShown()) and card
+		or body
+
+	return stackCards(body, width, anchor, ORDER, true, nil)
 end
 
 local function installHook()
@@ -1243,6 +1310,8 @@ local function installHook()
 
 	local function wrapGuidePlace(orig, surface, ...)
 		if surface ~= "guidePlace" then return orig(surface, ...) end
+		-- Floating cards leave after/along/party/xp in the guide.
+		if floating() then return orig(surface, ...) end
 		local name, frame, width, height = ...
 		local ran, v = orig(surface, ...)
 		if ran and v == true then return true, true end
@@ -1296,8 +1365,10 @@ end
 
 if ns.Settings and ns.Settings.OnChange then
 	ns.Settings.OnChange(function(key)
-		if key == "cardHeight" or key == "cardFoldedSide" or key == "cardFoldedDungeon" then
+		if key == "cardHeight" or key == "cardFoldedSide" or key == "cardFoldedDungeon"
+			or key == "cardPlacement" or key == "cardWindows" then
 			requestLayout()
+			if ns.CardWindow and ns.CardWindow.Sync then ns.After(0, ns.CardWindow.Sync) end
 		end
 	end)
 end
@@ -1345,6 +1416,9 @@ end
 
 function GP.Refresh()
 	requestLayout()
+	if floating() and ns.CardWindow and ns.CardWindow.Sync then
+		ns.After(0, ns.CardWindow.Sync)
+	end
 end
 
 local ticker = CreateFrame("Frame")

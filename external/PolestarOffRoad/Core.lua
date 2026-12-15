@@ -4,7 +4,89 @@ _G.PolestarOffRoad = ns
 ns.ADDON = ADDON
 ns.PACK_ID = "off-road"
 ns.GUIDE_ID = "off-road/current"
-ns.VERSION = "0.4.3"
+ns.VERSION = "0.4.5"
+
+-- Continent (or wider) is never "this zone": matching it pulls every region
+-- on that continent (Maraudon collect in Desolace while standing in Darkshore).
+function ns.IsWideMap(map)
+	if not map then return true end
+	local C = Polestar and Polestar.Compat
+	if C and C.IsWideMap then return C.IsWideMap(map) and true or false end
+	local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(map)
+	local t = info and info.mapType
+	return type(t) == "number" and t < 3
+end
+
+function ns.RelatedMaps(mapID, zone)
+	if not mapID or not zone then return false end
+	if ns.IsWideMap(mapID) or ns.IsWideMap(zone) then return false end
+	if mapID == zone then return true end
+	local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(mapID)
+	while info and info.parentMapID do
+		if info.parentMapID == zone then return true end
+		info = C_Map.GetMapInfo(info.parentMapID)
+	end
+	info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(zone)
+	while info and info.parentMapID do
+		if info.parentMapID == mapID then return true end
+		info = C_Map.GetMapInfo(info.parentMapID)
+	end
+	return false
+end
+
+-- Zone Off Road plans for: never Kalimdor/EK. Caves often leave GetBestMapForUnit
+-- on the continent — resolve the zone under the player, else keep the last region.
+local ZONE_TYPE = 3
+local lastRegion
+
+local function containingZone(map)
+	if not map or ns.IsWideMap(map) then return nil end
+	local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(map)
+	if not (info and type(info.mapType) == "number") then return map end
+	if info.mapType == ZONE_TYPE then return map end
+	local cur = map
+	for _ = 1, 8 do
+		info = C_Map.GetMapInfo(cur)
+		if not (info and info.parentMapID and info.parentMapID ~= 0 and info.parentMapID ~= cur) then
+			break
+		end
+		if ns.IsWideMap(info.parentMapID) then return cur end
+		local parent = C_Map.GetMapInfo(info.parentMapID)
+		if parent and parent.mapType == ZONE_TYPE then return info.parentMapID end
+		if parent and type(parent.mapType) == "number" and parent.mapType < ZONE_TYPE then
+			return cur
+		end
+		cur = info.parentMapID
+	end
+	return cur
+end
+
+-- from: PlayerPoint-like { map, x, y }. Locked zoneMap setting wins.
+function ns.PlayerRegion(from)
+	local locked = ns.Settings and tonumber(ns.Settings.Get("zoneMap"))
+	if locked and locked > 0 then return locked end
+	from = from or (Polestar and Polestar.PlayerPoint and Polestar.PlayerPoint())
+	if not from or not from.map then return lastRegion end
+
+	local map = from.map
+	if ns.IsWideMap(map) then
+		if from.x and from.y and C_Map and C_Map.GetMapInfoAtPosition then
+			local at = C_Map.GetMapInfoAtPosition(map, from.x / 100, from.y / 100)
+			if at and at.mapID and at.mapID ~= map and not ns.IsWideMap(at.mapID) then
+				map = at.mapID
+			else
+				-- Indoor cave: continent often has no child under the player.
+				return lastRegion
+			end
+		else
+			return lastRegion
+		end
+	end
+
+	map = containingZone(map) or map
+	if map and not ns.IsWideMap(map) then lastRegion = map end
+	return map
+end
 
 function ns.Print(msg)
 	-- Quiet until SavedVariables exist and writeToChat is on (default off).

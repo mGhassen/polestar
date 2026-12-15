@@ -176,7 +176,7 @@ local function action(label, desc, btnText, onClick, opts)
 		row:SetScript("OnLeave", W.HideTip)
 	end
 	compact(row, desc)
-	addItem(row, { span = opts.span or "half" })
+	addItem(row, { span = opts.span or "half", disableWhen = opts.disableWhen })
 	return row
 end
 
@@ -218,7 +218,7 @@ function SUI.Build(parent, shell)
 
 	------------------------------------------------------------------------
 	beginSection("On your leveling guide",
-		"Cards under the current step. They never open a second tab. Quests already on the live step are skipped inside the card — While you're here is untouched.")
+		"Cards on the leveling tab or their own window. Quests already on the live step are skipped inside the card — While you're here is untouched.")
 
 	toggle("integrateSideQuests", "Zone side quests",
 		"Blue Off Road · Zone card: side quests and ready turn-ins in this region. Zone-wide, not While-you're-here range.")
@@ -229,12 +229,118 @@ function SUI.Build(parent, shell)
 		{ span = "full" })
 
 	------------------------------------------------------------------------
-	beginSection("Look",
-		"Off Road and Dungeon prep cards on the leveling guide. Click a card title to fold it to a task count. The scroll bar shows only while the pointer is on the card.")
+	beginSection("Card placement",
+		"Under the guide step, or a movable window like the party panel. Stick the window with Polestar’s Lock HUD (Shift-drag still moves it).")
+
+	dropdown("cardPlacement", "Where cards show", {
+		{ value = "guide", text = "In the guide" },
+		{ value = "window", text = "Own window" },
+	}, "In the guide hangs under the step. Own window is draggable; position is remembered.")
+	dropdown("cardWindows", "Window layout", {
+		{ value = "one", text = "One window (stacked)" },
+		{ value = "two", text = "Two windows (Zone + Dungeon)" },
+	}, "One stacks Zone and Dungeon prep. Two lets you place each separately.", {
+		disableWhen = function() return ns.Settings.Get("cardPlacement") ~= "window" end,
+	})
+	toggle("cardWindowOpen", "Show window",
+		"Closed with the window’s ×. Turn on again here.", {
+			disableWhen = function()
+				return ns.Settings.Get("cardPlacement") ~= "window"
+					or ns.Settings.Get("cardWindows") == "two"
+			end,
+		})
+	toggle("cardWindowOpenSide", "Show Zone window",
+		"Closed with that window’s ×.", {
+			disableWhen = function()
+				return ns.Settings.Get("cardPlacement") ~= "window"
+					or ns.Settings.Get("cardWindows") ~= "two"
+			end,
+		})
+	toggle("cardWindowOpenDungeon", "Show Dungeon window",
+		"Closed with that window’s ×.", {
+			disableWhen = function()
+				return ns.Settings.Get("cardPlacement") ~= "window"
+					or ns.Settings.Get("cardWindows") ~= "two"
+			end,
+		})
+	action("Reopen window(s)", "Show again after closing with ×.", "Show", function()
+		if ns.CardWindow and ns.CardWindow.Reopen then ns.CardWindow.Reopen() end
+	end, {
+		span = "full",
+		disableWhen = function() return ns.Settings.Get("cardPlacement") ~= "window" end,
+	})
+
+	------------------------------------------------------------------------
+	beginSection("Card look",
+		"Height and fold work in the guide and in the window. Window scale, width and style apply only to Own window.")
 
 	slider("cardHeight", "Card height", 120, 480, 10, pxFmt,
 		"Tallest each card grows. Extra tasks scroll inside. A shorter list stays short.",
-		{ fallback = 220, span = "full" })
+		{ fallback = 220 })
+	dropdown("windowStyle", "Window style", {
+		{ value = "theme", text = "Theme" },
+		{ value = "transparent", text = "Transparent" },
+		{ value = "solid", text = "Solid" },
+	}, "Theme follows Polestar. Transparent is bare text. Solid is full ground + border.", {
+		disableWhen = function() return ns.Settings.Get("cardPlacement") ~= "window" end,
+	})
+	slider("windowScale", "Window scale", 0.5, 2, 0.05, scaleFmt,
+		"Size of the floating window.", {
+			fallback = 1,
+			disableWhen = function() return ns.Settings.Get("cardPlacement") ~= "window" end,
+		})
+	slider("windowWidth", "Window width", 180, 480, 10, pxFmt,
+		"Width of the floating window.", {
+			fallback = 280,
+			disableWhen = function() return ns.Settings.Get("cardPlacement") ~= "window" end,
+		})
+	slider("windowAlpha", "Window opacity", 0.15, 1, 0.05, scaleFmt,
+		"Overall opacity.", {
+			fallback = 1,
+			disableWhen = function() return ns.Settings.Get("cardPlacement") ~= "window" end,
+		})
+	slider("windowBgAlpha", "Background", 0, 1, 0.05, scaleFmt,
+		"Ground wash strength (Theme / Solid).", {
+			fallback = 1,
+			disableWhen = function() return ns.Settings.Get("cardPlacement") ~= "window" end,
+		})
+	slider("windowTitleSize", "Title size", 0.6, 2, 0.05, scaleFmt,
+		"Header text scale inside the window.", {
+			fallback = 1,
+			disableWhen = function() return ns.Settings.Get("cardPlacement") ~= "window" end,
+		})
+	slider("windowBodySize", "Body size", 0.6, 2, 0.05, scaleFmt,
+		"Row text scale inside the window.", {
+			fallback = 1,
+			disableWhen = function() return ns.Settings.Get("cardPlacement") ~= "window" end,
+		})
+	toggle("windowOutline", "Outline text",
+		"Stroke on window text (on automatically for Transparent).", {
+			disableWhen = function() return ns.Settings.Get("cardPlacement") ~= "window" end,
+		})
+
+	------------------------------------------------------------------------
+	beginSection("Card window behaviour",
+		"When the floating window shows. Stick it with Polestar → Lock HUD.")
+
+	toggle("windowWithGuide", "Only with the guide",
+		"Hide the card window while the guide window is hidden.", {
+			disableWhen = function() return ns.Settings.Get("cardPlacement") ~= "window" end,
+		})
+	dropdown("windowCombat", "In combat", {
+		{ value = "guide", text = "As the guide window" },
+		{ value = "show", text = "Keep visible" },
+		{ value = "fade", text = "Fade out" },
+		{ value = "hide", text = "Hide" },
+	}, "What the floating window does in a fight.", {
+		disableWhen = function() return ns.Settings.Get("cardPlacement") ~= "window" end,
+	})
+	dropdown("windowInstance", "In instances", {
+		{ value = "show", text = "Show" },
+		{ value = "hide", text = "Hide" },
+	}, "Inside dungeons, raids and battlegrounds.", {
+		disableWhen = function() return ns.Settings.Get("cardPlacement") ~= "window" end,
+	})
 
 	------------------------------------------------------------------------
 	beginSection("What to put on the route",

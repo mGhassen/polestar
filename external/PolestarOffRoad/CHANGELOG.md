@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.5
+
+- Feat: cards can live in their **own window** (Off Road settings → Card placement) — one stacked window or two (Zone + Dungeon), draggable, position saved. Stick with Polestar’s Lock HUD (Shift-drag still moves). Look (scale, width, opacity, style, type sizes) and behaviour (with guide, combat, instances) are in Off Road settings.
+- Fix: Off Road · Zone and Dungeon prep no longer stack on top of Journey in non-compact mode (and eat its clicks) when While you're here is hidden — cards hang under Journey instead of the step card.
+
+## 0.4.4
+
+- Fix: zone / dungeon-prep cards no longer treat continent-mapped points as in every Kalimdor (or EK) region — e.g. Collect Amulet of Union (Maraudon / Desolace) while standing in Darkshore or Teldrassil.
+- Fix: inside a cave (client map stuck on Kalimdor / EK), Off Road keeps the zone the cave is in instead of showing the continent.
+- Fix: blue / dungeon-prep card rows show the quest name on top again, with the task (Collect / Accept from / …) under it.
+- Fix: skipping a quest no longer errors (`Route.ReplaceStops` called a nil `notify` — Lua 5.1 local scope).
+
 ## 0.4.3
 
 - Card X / right-click hide is reversible: skip button left of the chevron toggles **Hidden** rows; **Bring it back** (same idea as Polestar’s Unskip).

@@ -14,6 +14,23 @@ local WN = ns.WhatsNew
 
 local NOTES = {
 	{
+		version = "0.4.5",
+		notes = {
+			{
+				glyph = "window",
+				color = "accent",
+				head = "Own window",
+				text = "Off Road settings → Card placement: put Zone and Dungeon prep in a movable window (one stacked, or two). Stick with Polestar’s Lock HUD; Shift-drag still moves. Scale, width, style and combat rules are there too.",
+			},
+			{
+				glyph = "guides",
+				color = "accent",
+				head = "Journey stays clickable",
+				text = "In non-compact mode the cards no longer sit on top of Journey when While you’re here is hidden — they hang under Journey instead.",
+			},
+		},
+	},
+	{
 		version = "0.4.0",
 		notes = {
 			{

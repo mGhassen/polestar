@@ -50,6 +50,31 @@ local DEFAULTS = {
 	cardFoldedSide = false,
 	cardFoldedDungeon = false,
 
+	-- Where the cards live: under the guide step, or their own window(s).
+	cardPlacement = "guide", -- "guide" | "window"
+	cardWindows = "one", -- "one" (stacked) | "two" (Zone + Dungeon separate)
+	cardWindowOpen = true,
+	cardWindowOpenSide = true,
+	cardWindowOpenDungeon = true,
+	cardWindowPos = false, -- { point, x, y } or false
+	cardWindowPosSide = false,
+	cardWindowPosDungeon = false,
+
+	-- Floating window look (ignored while cards stay in the guide).
+	windowScale = 1,
+	windowWidth = 280,
+	windowAlpha = 1,
+	windowBgAlpha = 1,
+	windowOutline = false,
+	windowStyle = "theme", -- "theme" | "transparent" | "solid"
+	windowTitleSize = 1,
+	windowBodySize = 1,
+
+	-- Floating window behaviour.
+	windowWithGuide = true, -- hide when the guide window is hidden
+	windowCombat = "guide", -- "show" | "fade" | "hide" | "guide"
+	windowInstance = "show", -- "show" | "hide"
+
 	-- Pick up quests along the route: "off" | "nearby" | "zone"
 	planAhead = "nearby",
 	localQuestRange = 400, -- yards for "nearby"

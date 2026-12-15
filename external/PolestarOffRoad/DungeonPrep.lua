@@ -41,27 +41,8 @@ local function setStatus(msg, chat)
 	if chat and msg and msg ~= "" then ns.Print(msg) end
 end
 
-local function relatedMaps(mapID, zone)
-	if not mapID or not zone then return false end
-	if mapID == zone then return true end
-	local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(mapID)
-	while info and info.parentMapID do
-		if info.parentMapID == zone then return true end
-		info = C_Map.GetMapInfo(info.parentMapID)
-	end
-	info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(zone)
-	while info and info.parentMapID do
-		if info.parentMapID == mapID then return true end
-		info = C_Map.GetMapInfo(info.parentMapID)
-	end
-	return false
-end
-
 local function playerZone()
-	local locked = ns.Settings and tonumber(ns.Settings.Get("zoneMap"))
-	if locked and locked > 0 then return locked end
-	local from = Polestar and Polestar.PlayerPoint and Polestar.PlayerPoint()
-	return from and from.map
+	return ns.PlayerRegion and ns.PlayerRegion() or nil
 end
 
 local function worldOf(pt)
@@ -198,11 +179,11 @@ local function planDungeonStops(zone)
 							local ptitle = pre.title or (pid and ("#" .. pid))
 							local giver = Dg.Giver and type(pre) == "table"
 								and Dg.Giver({ id = pid, title = ptitle, start = pre.start }, nil, pre)
-							if giver and relatedMaps(giver.map, zone) then
+							if giver and ns.RelatedMaps(giver.map, zone) then
 								push("series", ptitle, d.name, pid, giver, 20)
 							end
 						end
-						if t.giver and relatedMaps(t.giver.map, zone) then
+						if t.giver and ns.RelatedMaps(t.giver.map, zone) then
 							push("pickup", title, d.name, qid, t.giver, 30)
 						end
 					end
@@ -210,7 +191,7 @@ local function planDungeonStops(zone)
 						local pq = f.quest
 						local qid = pq and tonumber(pq.id or pq)
 						local title = (pq and pq.title) or (f.rec and f.rec.title)
-						if f.giver and relatedMaps(f.giver.map, zone) then
+						if f.giver and ns.RelatedMaps(f.giver.map, zone) then
 							push("pickup", title or (qid and ("#" .. qid)), d.name .. " · fetch", qid, f.giver, 25)
 						end
 					end
@@ -221,7 +202,7 @@ local function planDungeonStops(zone)
 					for _, h in ipairs(hand and hand.hand or {}) do
 						local qid = h.quest and h.quest.id
 						local title = h.quest and h.quest.title
-						if h.ender and relatedMaps(h.ender.map, zone) then
+						if h.ender and ns.RelatedMaps(h.ender.map, zone) then
 							push("turnin", title, d.name, qid, h.ender, 10)
 						end
 					end

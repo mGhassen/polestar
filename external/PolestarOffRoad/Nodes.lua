@@ -9,22 +9,6 @@ local Nodes = ns.Nodes
 
 local WORK = { kill = true, collect = true, interact = true, talk = true, use = true, complete = true }
 
-local function relatedMaps(mapID, zone)
-	if not mapID or not zone then return false end
-	if mapID == zone then return true end
-	local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(mapID)
-	while info and info.parentMapID do
-		if info.parentMapID == zone then return true end
-		info = C_Map.GetMapInfo(info.parentMapID)
-	end
-	info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(zone)
-	while info and info.parentMapID do
-		if info.parentMapID == mapID then return true end
-		info = C_Map.GetMapInfo(info.parentMapID)
-	end
-	return false
-end
-
 local function worldOf(pt)
 	local C = Polestar and Polestar.Compat
 	if not (C and C.MapToWorld and pt and pt.map and pt.x and pt.y) then return nil end
@@ -57,7 +41,7 @@ end
 local function collectPlaces(g, zone, points)
 	local Blobs = ns.Blobs
 	local function add(pt, name)
-		if not relatedMaps(pt.map, zone) then return end
+		if not ns.RelatedMaps(pt.map, zone) then return end
 		local w = worldOf(pt)
 		if not w then return end
 		Blobs.AddPoint(points, w.x, w.y, name)
@@ -142,7 +126,7 @@ end
 -- -> { { value = mapID|0, text = "..." }, ... }  (0 = current zone)
 function Nodes.ZoneChoices()
 	local start, from = playerStart()
-	local here = from and from.map
+	local here = ns.PlayerRegion and ns.PlayerRegion(from) or (from and from.map)
 	local choices = {
 		{ value = 0, text = here and ("Current zone · " .. mapName(here)) or "Current zone" },
 	}
@@ -202,11 +186,9 @@ function Nodes.Build(yield)
 	end
 
 	local start, from = playerStart()
-	local zone = from and from.map
-	-- Optional lock: plan a specific zone instead of wherever you stand.
-	local locked = ns.Settings and tonumber(ns.Settings.Get("zoneMap"))
-	if locked and locked > 0 then zone = locked end
-	if not zone then return {}, start, from, {} end
+	-- Never plan on Kalimdor/EK (caves / taxi leave GetBestMapForUnit wide).
+	local zone = ns.PlayerRegion and ns.PlayerRegion(from) or (from and from.map)
+	if not zone or (ns.IsWideMap and ns.IsWideMap(zone)) then return {}, start, from, {} end
 
 	-- Expose the zone actually planned (page header / dropdown).
 	Nodes.lastZone = zone

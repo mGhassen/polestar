@@ -160,11 +160,8 @@ local function fmtRewards(stop)
 end
 
 local function plannedZone()
-	local locked = ns.Settings and tonumber(ns.Settings.Get("zoneMap"))
-	if locked and locked > 0 then return locked end
 	if ns.Nodes and ns.Nodes.lastZone then return ns.Nodes.lastZone end
-	local from = Polestar and Polestar.PlayerPoint and Polestar.PlayerPoint()
-	return from and from.map
+	return ns.PlayerRegion and ns.PlayerRegion() or nil
 end
 
 local function zoneName()
